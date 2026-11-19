@@ -183,7 +183,7 @@ export function BuildCostPanelContent({ playerResources, buildingCounts }: Build
 
 export function BuildCostPanel(props: BuildCostPanelProps) {
     return (
-        <div className="hidden md:block fixed right-1 top-25 bg-slate-800/80 backdrop-blur-sm rounded-xl border border-slate-700/50 p-3 w-64">
+        <div className="hidden md:block fixed right-1 top-25 bg-slate-800/80 backdrop-blur-sm rounded-xl border border-slate-700/50 p-3 w-64 max-h-[calc(100vh-33rem)] xl:max-h-[calc(100vh-23rem)] overflow-y-auto">
             <BuildCostPanelContent {...props} />
         </div>
     );

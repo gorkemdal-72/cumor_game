@@ -116,6 +116,8 @@ export interface GameState {
   // Bir oyuncu düşünce: bağlı oyuncular oyunu bitirmek için oylar (çoğunluk → en yüksek puanlı kazanır)
   disconnectVote?: { endVotes: string[]; deadline: number } | null;
   endReason?: 'normal' | 'vote' | 'timeout'; // Oyun nasıl bitti (sonuç ekranında gösterilir)
+  // Oynanan gelişim kartları (herkese açık). Oyuncu bilgisi kopyalanır: yeniden bağlanınca socket id değişiyor
+  playedCards?: { playerName: string; color: string; avatar?: string; card: DevCardType }[];
 }
 
 export interface RoomInfo {

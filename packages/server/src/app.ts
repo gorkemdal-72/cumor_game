@@ -660,7 +660,7 @@ io.on('connection', (socket) => {
       if (room) {
         room.buyDevelopmentCard(socket.id);
         io.to(room.getRoomInfo().id).emit('game_state_update', room.getGameState());
-        socket.emit('system_alert', { message: "🃏 Gelişim kartı aldın! Bir sonraki turunda oynayabilirsin (Zafer Puanı kartı hemen sayılır)." });
+        socket.emit('system_alert', { message: "🃏 Gelişim kartı aldın! Bir sonraki turunda oynayabilirsin (Zafer Puanı kartı gizli sayılır, rakipler görmez)." });
       }
     } catch (e: any) {
       socket.emit('error_message', { message: e.message });

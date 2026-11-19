@@ -1,5 +1,6 @@
-import { ResourceType, DevCardType } from '@cumor/shared';
+import { ResourceType, DevCardType, type GameState } from '@cumor/shared';
 import { CARD_INFO, RESOURCE_INFO } from '../gameInfo';
+import { Avatar } from './Avatar';
 
 // Kart/kaynak adları, ikonları ve açıklamaları tek kaynaktan (gameInfo.ts)
 
@@ -8,7 +9,25 @@ interface ResourcePanelProps {
   devCards: Record<DevCardType, number>;
   onPlayCard: (card: DevCardType) => void; // YENİ PROP
   isMyTurn: boolean; // YENİ: Sadece sıra bizdeyse oynayabilelim
+  playedCards?: GameState['playedCards'];
 }
+
+// Oyunda oynanan kartlar, en yenisi üstte
+function PlayedCardsList({ playedCards = [] }: { playedCards?: GameState['playedCards'] }) {
+  if (playedCards.length === 0) return <p className="text-xs text-slate-400 text-center py-2">Henüz kart oynanmadı.</p>;
+  return (
+    <ol className="flex flex-col gap-1.5">
+      {[...playedCards].reverse().map((p, i) => (
+        <li key={playedCards.length - i} className="flex items-center gap-2 bg-slate-900/60 rounded-lg px-2 py-1.5 text-xs">
+          <Avatar avatar={p.avatar} color={p.color} size={22} />
+          <span className="font-semibold text-white truncate flex-1">{p.playerName}</span>
+          <span className="text-purple-200 whitespace-nowrap">{CARD_INFO[p.card].icon} {CARD_INFO[p.card].name}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 
 export function DevCardContent({ devCards, onPlayCard, isMyTurn, showDescriptions = false }: { devCards: Record<DevCardType, number>, onPlayCard: (card: DevCardType) => void, isMyTurn: boolean, showDescriptions?: boolean }) {
   const owned = Object.values(DevCardType).filter(type => (devCards?.[type] || 0) > 0);
@@ -72,7 +91,7 @@ export function DevCardContent({ devCards, onPlayCard, isMyTurn, showDescription
   );
 }
 
-export function ResourcePanelContent({ resources, devCards, onPlayCard, isMyTurn, showCards = true }: ResourcePanelProps & { showCards?: boolean }) {
+export function ResourcePanelContent({ resources, devCards, onPlayCard, isMyTurn, playedCards, showCards = true }: ResourcePanelProps & { showCards?: boolean }) {
   return (
     <>
       {/* KAYNAKLAR (üzerine gelince adı ve nereden geldiği) */}
@@ -97,8 +116,17 @@ export function ResourcePanelContent({ resources, devCards, onPlayCard, isMyTurn
 
       {/* KARTLAR (İsteğe bağlı - PC'de var, Mobilde yok) */}
       {showCards && (
-        <div className="bg-purple-900/95 backdrop-blur-md border border-purple-500 p-3 rounded-2xl shadow-2xl">
+        <div className="bg-purple-900/95 backdrop-blur-md border border-purple-500 p-3 rounded-2xl shadow-2xl flex gap-3 items-start">
            <DevCardContent devCards={devCards} onPlayCard={onPlayCard} isMyTurn={isMyTurn} />
+           <details className="relative self-stretch flex">
+             <summary className="list-none cursor-pointer h-full flex flex-col items-center justify-center gap-1 px-2 rounded-lg border border-purple-400/40 hover:bg-purple-800/60 text-purple-100 text-[10px] font-bold">
+               <span className="text-xl" aria-hidden>🗂️</span>Oynananlar<span className="text-purple-300">({playedCards?.length ?? 0})</span>
+             </summary>
+             <div className="absolute bottom-full right-0 mb-2 w-72 max-h-72 overflow-y-auto p-2.5 bg-slate-800 border border-purple-500/50 rounded-xl shadow-2xl z-50">
+               <div className="font-bold text-purple-300 text-xs mb-2">🗂️ Oynanan kartlar</div>
+               <PlayedCardsList playedCards={playedCards} />
+             </div>
+           </details>
         </div>
       )}
     </>
@@ -121,7 +149,7 @@ export function MobileResourcePanel(props: ResourcePanelProps) {
   );
 }
 
-export function MobileDevCardPanel({ devCards, onPlayCard, isMyTurn, onClose }: ResourcePanelProps & { onClose?: () => void }) {
+export function MobileDevCardPanel({ devCards, onPlayCard, isMyTurn, playedCards, onClose }: ResourcePanelProps & { onClose?: () => void }) {
   return (
     <div className="md:hidden fixed inset-0 w-full h-full bg-purple-900/95 backdrop-blur-md z-[100] flex flex-col items-center justify-center p-6">
        <button 
@@ -133,6 +161,10 @@ export function MobileDevCardPanel({ devCards, onPlayCard, isMyTurn, onClose }: 
       <h2 className="text-2xl font-bold text-white mb-6">Gelişim Kartları</h2>
       <div className="bg-slate-800 p-4 rounded-2xl border border-purple-500 w-full max-w-sm max-h-[70vh] overflow-y-auto flex flex-col items-center gap-3">
         <DevCardContent devCards={devCards} onPlayCard={onPlayCard} isMyTurn={isMyTurn} showDescriptions />
+        <div className="w-full border-t border-slate-700 pt-3">
+          <h3 className="font-bold text-purple-300 text-sm mb-2">🗂️ Oynanan kartlar</h3>
+          <PlayedCardsList playedCards={playedCards} />
+        </div>
         <p className="text-[11px] text-slate-400 text-center">Tüm kartların açıklaması için üstteki ❓ Yardım menüsüne bak.</p>
       </div>
     </div>

@@ -77,6 +77,7 @@ function App() {
   const [traderPicksRemaining, setTraderPicksRemaining] = useState(0);
   // Destede kalan kart sayısı ve admin kaynak verme miktarı
   const [devCardDeckCount, setDevCardDeckCount] = useState(0);
+  const [playedCards, setPlayedCards] = useState<GameState['playedCards']>([]);
   const [adminResourceAmount, setAdminResourceAmount] = useState(5);
 
   // HESAP SİSTEMİ STATE'LERİ
@@ -181,6 +182,7 @@ function App() {
       setFreeRoadsRemaining((gameState as any).freeRoadsRemaining || 0);
       setTraderPicksRemaining((gameState as any).traderPicksRemaining || 0);
       setDevCardDeckCount((gameState as any).devCardDeckCount || 0);
+      setPlayedCards(gameState.playedCards ?? []);
       if (gameState.hasRolled !== undefined) setHasRolled(gameState.hasRolled);
       setDisconnectVote(gameState.disconnectVote ?? null);
       setEndReason(gameState.endReason);
@@ -285,7 +287,6 @@ function App() {
   }, [authIsAdmin]);
 
 
-  useEffect(() => { if (activePlayerId === myId) setHasRolled(false); }, [activePlayerId, myId]);
 
   // Sıra sana geçince haber ver (başka sekmedeysen veya dalgınsan kaçırma)
   useEffect(() => {
@@ -498,7 +499,7 @@ function App() {
 
         {/* ORTA: Oyuncu Skor Tablosu */}
         {isInGame && (
-          <div className="flex-1 flex items-center justify-center gap-1 md:gap-1.5 overflow-x-auto min-w-0">
+          <div className="flex-1 flex items-center justify-center-safe gap-1 md:gap-1.5 overflow-x-auto min-w-0">
             {players.map(p => {
               const isActive = activePlayerId === p.id;
               const isMe = p.id === myId;
@@ -796,7 +797,7 @@ function App() {
             )}
 
             {isInGame && isMyTurn && gameStatus === GameStatus.PLAYING && !hasRolled && (
-              <div className="absolute right-119 bottom-10 z-50 pointer-events-none md:pointer-events-auto flex flex-col items-center gap-2">
+              <div className="fixed right-1 bottom-40 xl:bottom-1 w-64 z-50 pointer-events-none md:pointer-events-auto flex flex-col items-center gap-2">
                  {/* PC DICE BUTTON (Hidden on Mobile) */}
                 <button onClick={handleRollDice} className="hidden md:flex bg-red-600 hover:bg-red-500 text-white w-24 h-24 rounded-full font-black text-xl shadow-[0_0_30px_rgba(220,38,38,0.6)] border-4 border-slate-900 transition-transform active:scale-90 flex-col items-center justify-center gap-1">
                   <span>🎲</span><span>ZAR AT</span>
@@ -824,7 +825,7 @@ function App() {
             )}
 
             {/* MOBILE END TURN BUTTON (Hidden on Desktop) */}
-            {isInGame && isMyTurn && gameStatus === GameStatus.PLAYING && hasRolled && (
+            {isInGame && isMyTurn && gameStatus === GameStatus.PLAYING && hasRolled && activeMobilePanel !== 'actions' && (
                  <button 
                   onClick={handleEndTurn} 
                   className="md:hidden fixed bottom-40 left-1/2 -translate-x-1/2 bg-blue-600 hover:bg-blue-500 text-white w-20 h-20 rounded-full font-black text-lg shadow-[0_0_20px_rgba(37,99,235,0.8)] border-4 border-slate-900 z-50 flex flex-col items-center justify-center animate-pulse"
@@ -871,6 +872,7 @@ function App() {
               <ResourcePanel
                 resources={players.find(p => p.id === myId)?.resources || {} as any}
                 devCards={players.find(p => p.id === myId)?.devCards || {} as any}
+                playedCards={playedCards}
                 onPlayCard={handlePlayCard}
                 isMyTurn={isMyTurn}
               />
@@ -946,6 +948,7 @@ function App() {
                <MobileDevCardPanel
                 resources={players.find(p => p.id === myId)?.resources || {} as any}
                 devCards={players.find(p => p.id === myId)?.devCards || {} as any}
+                playedCards={playedCards}
                 onPlayCard={handlePlayCard}
                 isMyTurn={isMyTurn}
                 onClose={() => setActiveMobilePanel('none')}

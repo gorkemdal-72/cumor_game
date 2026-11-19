@@ -161,7 +161,8 @@ export function HexBoard({ tiles, buildings = [], players = [], onVertexClick, o
           })}
 
           {/* 4. BİNALAR - TIKLANABİLİR */}
-          {buildings.map((b) => {
+          {/* SVG'de sonra çizilen üstte kalır: yollar/enkaz önce, köy/şehir onların üstünde */}
+          {[...buildings].sort((a, b) => Number(a.type === 'settlement' || a.type === 'city') - Number(b.type === 'settlement' || b.type === 'city')).map((b) => {
             const { x, y } = hexToPixel(b.coord.q, b.coord.r, HEX_SIZE);
             const corners = getHexCorners(x, y, HEX_SIZE);
             const owner = players.find(p => p.id === b.ownerId);

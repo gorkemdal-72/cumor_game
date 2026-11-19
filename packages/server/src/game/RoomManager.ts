@@ -1,4 +1,4 @@
-import { GameState, Tile, PlayerColor, GameStatus, RoomInfo, TerrainType, ResourceType, Building, BuildingType, TradeOffer, DevCardType } from '@cumor/shared';
+import { GameState, Tile, PlayerColor, GameStatus, RoomInfo, TerrainType, ResourceType, Building, BuildingType, TradeOffer, DevCardType, Player } from '@cumor/shared';
 import { hexToPixel, getHexCorners } from '@cumor/shared';
 
 const HEX_SIZE = 50;
@@ -129,7 +129,8 @@ export class RoomManager {
       startRolls: [],
       // YENİ: Gelişim kartı özel fazları (başlangıçta 0)
       freeRoadsRemaining: 0,  // Mühendis kartı kullanılınca 2 olur
-      traderPicksRemaining: 0 // Tüccar kartı kullanılınca 3 olur
+      traderPicksRemaining: 0, // Tüccar kartı kullanılınca 3 olur
+      playedCards: []
     };
     this.initializeDeck(); // Desteyi karıştır
   }
@@ -243,10 +244,10 @@ export class RoomManager {
 
   // Oyunu en yüksek puanlı oyuncunun galibiyetiyle bitir (eşitlikte sırada önce gelen)
   endGameByHighestScore(reason: 'vote' | 'timeout') {
+    this.room.status = GameStatus.FINISHED; // önce bitir: gizli Zafer Puanı kartları da sayılsın
     this.updateAllVictoryPoints();
     const winner = this.room.players.reduce((best, p) => (p.victoryPoints > best.victoryPoints ? p : best));
     this.room.winnerId = winner.id;
-    this.room.status = GameStatus.FINISHED;
     this.room.endReason = reason;
     this.room.activePlayerId = null;
     this.room.currentTradeOffer = null;
@@ -482,7 +483,12 @@ export class RoomManager {
 
     // VP Kartları Oynanmaz! Otomatik olarak puana eklenir
     if (cardType === DevCardType.VICTORY_POINT) {
-      throw new Error("Zafer Puanı kartları oynanmaz! Otomatik olarak puanınıza eklenir.");
+      throw new Error("Zafer Puanı kartları oynanmaz! Gizli puan olarak sayılır, 10'a ulaşınca açılır.");
+    }
+
+    if (cardType === DevCardType.INSURANCE) throw new Error("Yol Sigortası sadece saldırı anında otomatik kullanılır!");
+    if (cardType === DevCardType.MERCATOR && !PHYSICAL_RESOURCES.includes(targetResource as ResourceType)) {
+      throw new Error("Geçerli bir kaynak türü seçmelisin! (Altın hariç)");
     }
 
     // Kart var mı kontrolü (Sadece devCards'a bak, newDevCards'ı sayma - bu tur alınanlar kullanılamaz)
@@ -492,6 +498,7 @@ export class RoomManager {
 
     // Kartı elden düş
     player.devCards[cardType]--;
+    this.logPlayedCard(player, cardType);
 
     // ETKİLERİ UYGULA (her kartın kendine özgü etkisi var)
     switch (cardType) {
@@ -513,10 +520,6 @@ export class RoomManager {
         this.room.activeCartelPlayerId = playerId;
         return "🏴‍☠️ KARTEL İLAN EDİLDİ! Sıra size gelene kadar TÜM KAYNAKLAR SİZİN!";
 
-      case DevCardType.INSURANCE:
-        // SİGORTA: Manuel oynanamaz, sabotaj anında otomatik devreye girer
-        throw new Error("Yol Sigortası sadece saldırı anında otomatik kullanılır!");
-
       case DevCardType.ENGINEER:
         // MÜHENDİS: Ücretsiz 2 yol yapma hakkı verir
         // free_road fazna geçer, buildRoad bu fazda ücret kesmez
@@ -534,12 +537,7 @@ export class RoomManager {
       case DevCardType.MERCATOR:
         // MERCATOR: Bir kaynak türü söyle, her rakipten o kaynaktan MAX 2 al
         // Rakipte 0 varsa → 2 Altın ceza, 1 varsa → 1 kaynak + 1 Altın ceza, 2+ varsa → 2 kaynak
-        if (!PHYSICAL_RESOURCES.includes(targetResource as ResourceType)) {
-          // Kartı geri koy (henüz oynanmadı)
-          player.devCards[cardType]++;
-          throw new Error("Geçerli bir kaynak türü seçmelisin! (Altın hariç)");
-        }
-        return this.executeMercator(playerId, targetResource);
+        return this.executeMercator(playerId, targetResource as ResourceType);
     }
   }
 
@@ -612,6 +610,7 @@ export class RoomManager {
       if (hasInsurance) {
         // Sigorta kartını harca
         (victim as any).devCards[DevCardType.INSURANCE]--;
+        this.logPlayedCard(victim, DevCardType.INSURANCE);
         // Modu normale döndür
         this.room.turnSubPhase = 'waiting';
         throw new Error(`🛡️ SABOTAJ ENGELLENDİ! ${victim.name}'in Yol Sigortası vardı! Kartın boşa gitti.`);
@@ -850,6 +849,9 @@ export class RoomManager {
   // --- OYUN AKIŞI ve HIRSIZ (YENİ) ---
   rollDice(playerId: string) {
     if (this.room.activePlayerId !== playerId) throw new Error("Sıra sende değil!");
+    if (this.room.status !== GameStatus.PLAYING) throw new Error("Şu an zar atılamaz!");
+    // Sayfayı yenileyip tekrar zar atarak iki kez kaynak toplanamasın
+    if (this.hasRolled) throw new Error("Bu tur zaten zar attın!");
     const d1 = Math.floor(Math.random() * 6) + 1;
     const d2 = Math.floor(Math.random() * 6) + 1;
     const total = d1 + d2;
@@ -1044,9 +1046,10 @@ export class RoomManager {
 
     // --- KAZANMA KONTROLÜ (sadece turunu bitiren oyuncu kazanabilir; başkasının turunda kazanılmaz) ---
     this.updateAllVictoryPoints();
-    if (player && player.victoryPoints >= 10) {
+    if (player && this.calculateVictoryPoints(player.id) >= 10) {
       this.room.winnerId = player.id;
       this.room.status = GameStatus.FINISHED;
+      this.updateAllVictoryPoints(); // oyun bitti: gizli kartlar artık herkese görünen puana eklenir
       this.room.endReason = 'normal';
       this.room.activePlayerId = null; // Oyun bitti: "sıra sende" kontrolleri tüm hamleleri engeller
       this.room.currentTradeOffer = null;
@@ -1080,14 +1083,15 @@ export class RoomManager {
     this.updateLongestRoadHolder();
     this.updateLargestArmyHolder();
 
-    // Her oyuncunun VP'sini hesapla
+    // Zafer Puanı kartları gizli: oyun bitene kadar herkesin gördüğü puana katılmaz (rakipler anlamasın)
+    const reveal = this.room.status === GameStatus.FINISHED;
     for (const player of this.room.players) {
-      player.victoryPoints = this.calculateVictoryPoints(player.id);
+      player.victoryPoints = this.calculateVictoryPoints(player.id, reveal);
     }
   }
 
   // Tek bir oyuncunun VP'sini hesapla
-  private calculateVictoryPoints(playerId: string): number {
+  private calculateVictoryPoints(playerId: string, includeHiddenCards = true): number {
     const player = this.room.players.find(p => p.id === playerId);
     if (!player) return 0;
 
@@ -1115,10 +1119,12 @@ export class RoomManager {
       vp += 2;
     }
 
-    // 5. Zafer Puanı Kartları (Hem eldeki hem yeniler!)
-    const vpCardsOld = (player as any).devCards?.[DevCardType.VICTORY_POINT] || 0;
-    const vpCardsNew = (player as any).newDevCards?.[DevCardType.VICTORY_POINT] || 0;
-    vp += (vpCardsOld + vpCardsNew);
+    // 5. Zafer Puanı Kartları (Hem eldeki hem yeniler!) — gizli puan, sadece kazanma kontrolünde ve oyun sonunda
+    if (includeHiddenCards) {
+      const vpCardsOld = (player as any).devCards?.[DevCardType.VICTORY_POINT] || 0;
+      const vpCardsNew = (player as any).newDevCards?.[DevCardType.VICTORY_POINT] || 0;
+      vp += (vpCardsOld + vpCardsNew);
+    }
 
     // 6. Ekonomik Lider: 33+ Altın = +1 VP
     if (player.resources[ResourceType.GOLD] >= 33) {
@@ -1491,6 +1497,10 @@ export class RoomManager {
 
   // ODA BİLGİSİ: Lobby'de gösterilen oda bilgisi (maxPlayers 5'e çıkarıldı)
   getRoomInfo(): RoomInfo { return { id: this.room.id, name: this.name, playerCount: this.room.players.length, maxPlayers: 5, isLocked: !!this.password, status: this.room.status }; }
+  private logPlayedCard(player: Player, card: DevCardType) {
+    this.room.playedCards!.push({ playerName: player.name, color: player.color, avatar: player.equippedAvatar, card });
+  }
+
   getGameState() {
     // VP'yi her durumda güncel göster (eskiden sadece tur sonunda hesaplanıyordu); kazanma kontrolü yine endTurn'de
     if (this.room.status === GameStatus.PLAYING) this.updateAllVictoryPoints();

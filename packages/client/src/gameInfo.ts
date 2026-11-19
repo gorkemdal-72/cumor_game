@@ -15,7 +15,7 @@ export const CARD_INFO: Record<DevCardType, { icon: string; name: string; desc: 
   [DevCardType.SABOTAGE]: { icon: '💣', name: 'Sabotaj', playable: true, desc: 'Bir rakip yolunu yık, yerinde enkaz kalır. Rakibin Yol Sigortası varsa sabotaj engellenir ve kartın boşa gider.' },
   [DevCardType.CARTEL]: { icon: '🏢', name: 'Kartel', playable: true, desc: 'Sıra tekrar sana gelene kadar sadece senin binaların üretir; rakipler zarlardan hiçbir şey alamaz ve yol altını dağıtılmaz.' },
   [DevCardType.INSURANCE]: { icon: '🛡️', name: 'Yol Sigortası', playable: false, desc: 'Elinde durur, oynanmaz. Biri yoluna sabotaj yaparsa otomatik devreye girer ve yolunu korur (kart harcanır).' },
-  [DevCardType.VICTORY_POINT]: { icon: '🏆', name: 'Zafer Puanı', playable: false, desc: 'Oynanmaz. Elinde durduğu sürece otomatik olarak +1 VP sayılır.' },
+  [DevCardType.VICTORY_POINT]: { icon: '🏆', name: 'Zafer Puanı', playable: false, desc: 'Oynanmaz, gizli +1 VP. Rakipler göremez: puan tablosunda görünmez, toplamın 10 olunca turunu bitirdiğinde açılır ve kazanırsın.' },
   [DevCardType.ENGINEER]: { icon: '🛣️', name: 'Mühendis', playable: true, desc: 'Hemen 2 yolu ücretsiz inşa et.' },
   [DevCardType.TRADER]: { icon: '📦', name: 'Tüccar', playable: true, desc: 'Bankadan istediğin 3 kaynağı (Altın hariç) bedava seç.' },
   [DevCardType.MERCATOR]: { icon: '🌍', name: 'Mercator', playable: true, desc: 'Bir kaynak türü seç: her rakipten o kaynaktan en fazla 2 tane al. Rakipte 1 varsa 1 kaynak + 1 Altın, hiç yoksa 2 Altın alırsın.' },
@@ -59,7 +59,7 @@ export const FAQ: { q: string; a: string[] }[] = [
   {
     q: 'Zafer puanı (VP) nasıl kazanılır?',
     a: [
-      'Köy +1, Şehir +2, Zafer Puanı kartı +1.',
+      'Köy +1, Şehir +2, Zafer Puanı kartı +1 (gizli, oyun sonunda açılır).',
       'En Uzun Yol (kesintisiz 5+ yol): +2 · Vergi Rekortmeni (3+ memur kartı): +2',
       'Ekonomik Lider (kasada 33+ Altın): +1 · 33 Altın ödeyip VP satın alma: +1 (en fazla 2 kez)',
       '10 VP\'ye ulaşıp turunu bitiren oyuncu kazanır.',
