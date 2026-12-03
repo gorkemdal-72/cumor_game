@@ -6,9 +6,8 @@ interface AuthScreenProps {
 }
 
 export function AuthScreen({ socketUrl, onAuth }: AuthScreenProps) {
-    // 'verify': e-posta doğrulaması açıldığında kullanılır (sunucuda EMAIL_VERIFICATION_ENABLED)
     // 'forgot' → 'reset': şifremi unuttum (e-postaya kod, sonra kod + yeni şifre)
-    const [tab, setTab] = useState<'login' | 'register' | 'verify' | 'forgot' | 'reset'>('login');
+    const [tab, setTab] = useState<'login' | 'register' | 'forgot' | 'reset'>('login');
     const [email, setEmail] = useState('');
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
@@ -22,8 +21,7 @@ export function AuthScreen({ socketUrl, onAuth }: AuthScreenProps) {
     const switchTab = (t: typeof tab) => { setTab(t); setError(''); setMsg(''); };
 
     const canSubmit = !loading && (
-        tab === 'verify' ? verificationCode.length === 6
-            : tab === 'forgot' ? !!username.trim()
+        tab === 'forgot' ? !!username.trim()
             : tab === 'reset' ? verificationCode.length === 6 && !!newPassword && newPassword === newPassword2
             : tab === 'login' ? !!username.trim() && !!password
                 : !!username.trim() && !!password && !!email.trim()
@@ -69,20 +67,6 @@ export function AuthScreen({ socketUrl, onAuth }: AuthScreenProps) {
                 return;
             }
 
-            if (tab === 'verify') {
-                const res = await fetch(`${socketUrl}/api/verify-email`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ email: email.trim(), code: verificationCode.trim() })
-                });
-                const data = await res.json();
-                if (!data.success) throw new Error(data.message);
-                switchTab('login');
-                setMsg('E-postan doğrulandı. Şimdi giriş yapabilirsin!');
-                setPassword('');
-                return;
-            }
-
             const endpoint = tab === 'login' ? '/api/login' : '/api/register';
             const res = await fetch(`${socketUrl}${endpoint}`, {
                 method: 'POST',
@@ -93,7 +77,7 @@ export function AuthScreen({ socketUrl, onAuth }: AuthScreenProps) {
             if (!data.success) throw new Error(data.message);
 
             if (tab === 'register') {
-                switchTab('login'); // E-posta doğrulaması açılınca: switchTab('verify')
+                switchTab('login');
                 setMsg(data.message);
                 return;
             }
@@ -174,19 +158,6 @@ export function AuthScreen({ socketUrl, onAuth }: AuthScreenProps) {
                                     {newPassword2 && newPassword !== newPassword2 && <p className="text-xs text-red-300 mt-1.5">Şifreler aynı değil.</p>}
                                 </div>
                             </>
-                        ) : tab === 'verify' ? (
-                            <>
-                                <div className="text-center">
-                                    <h2 className="text-lg font-bold text-white mb-1">E-posta doğrulama</h2>
-                                    <p className="text-sm text-slate-400"><b className="text-slate-200">{email}</b> adresine gönderilen 6 haneli kodu gir.</p>
-                                </div>
-                                <div>
-                                    <label htmlFor="code" className="label">Doğrulama kodu</label>
-                                    <input id="code" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6}
-                                        value={verificationCode} onChange={e => setVerificationCode(e.target.value.replace(/\D/g, ''))}
-                                        className="input text-center text-2xl tracking-[0.5em] font-mono" placeholder="------" autoFocus />
-                                </div>
-                            </>
                         ) : (
                             <>
                                 {tab === 'register' && (
@@ -228,7 +199,7 @@ export function AuthScreen({ socketUrl, onAuth }: AuthScreenProps) {
                         )}
 
                         <button type="submit" disabled={!canSubmit} className="btn btn-primary w-full !py-3">
-                            {loading ? 'Bekleyin…' : tab === 'login' ? 'Giriş yap' : tab === 'register' ? 'Hesap oluştur' : tab === 'forgot' ? 'Kod gönder' : tab === 'reset' ? 'Şifreyi değiştir' : 'Kodu onayla'}
+                            {loading ? 'Bekleyin…' : tab === 'login' ? 'Giriş yap' : tab === 'register' ? 'Hesap oluştur' : tab === 'forgot' ? 'Kod gönder' : 'Şifreyi değiştir'}
                         </button>
 
                         {tab === 'reset' && (
@@ -236,7 +207,7 @@ export function AuthScreen({ socketUrl, onAuth }: AuthScreenProps) {
                                 onClick={async () => { setLoading(true); try { await requestResetCode(); } catch (e: any) { setError(e.message); } finally { setLoading(false); } }}
                                 className="btn btn-ghost w-full">Kod gelmedi mi? Tekrar gönder</button>
                         )}
-                        {(tab === 'verify' || tab === 'forgot' || tab === 'reset') && (
+                        {(tab === 'forgot' || tab === 'reset') && (
                             <button type="button" onClick={() => switchTab('login')} className="btn btn-ghost w-full">← Giriş ekranına dön</button>
                         )}
                     </form>

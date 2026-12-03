@@ -13,7 +13,9 @@ import './supabase.js';
 
 const app = express();
 app.set('trust proxy', 1); // Railway proxy desteği (önemli)
-app.use(cors());
+// Sadece kendi sitemiz: CLIENT_ORIGIN=https://alanadi.com (virgülle birden fazla). Tanımsızsa herkese açık kalır.
+const allowedOrigins = process.env.CLIENT_ORIGIN ? process.env.CLIENT_ORIGIN.split(',').map(s => s.trim()) : '*';
+app.use(cors({ origin: allowedOrigins }));
 app.use(express.json()); // REST body parsing
 
 console.log('🏁 Server process starting...');
@@ -36,18 +38,22 @@ app.get('/health', (req, res) => {
 const attempts = new Map<string, { count: number; resetAt: number }>();
 setInterval(() => { const now = Date.now(); for (const [k, v] of attempts) if (v.resetAt < now) attempts.delete(k); }, 10 * 60 * 1000);
 
+const TOO_MANY = { success: false, message: 'Çok fazla deneme yaptınız, birkaç dakika sonra tekrar deneyin.' };
+
+// true: bu anahtar için sınır aşıldı
+function overLimit(key: string, max: number, windowMs: number) {
+  const now = Date.now();
+  const entry = attempts.get(key);
+  if (!entry || entry.resetAt < now) {
+    attempts.set(key, { count: 1, resetAt: now + windowMs });
+    return false;
+  }
+  return ++entry.count > max;
+}
+
 function rateLimit(max: number, windowMs: number) {
-  return (req: Request, res: Response, next: NextFunction) => {
-    const key = `${req.path}:${req.ip}`;
-    const now = Date.now();
-    const entry = attempts.get(key);
-    if (!entry || entry.resetAt < now) {
-      attempts.set(key, { count: 1, resetAt: now + windowMs });
-      return next();
-    }
-    if (++entry.count > max) return res.status(429).json({ success: false, message: 'Çok fazla deneme yaptınız, birkaç dakika sonra tekrar deneyin.' });
-    next();
-  };
+  return (req: Request, res: Response, next: NextFunction) =>
+    overLimit(`${req.path}:${req.ip}`, max, windowMs) ? res.status(429).json(TOO_MANY) : next();
 }
 
 // Authorization: Bearer <token> başlığından kullanıcıyı çöz
@@ -73,6 +79,10 @@ app.post('/api/register', rateLimit(5, 60 * 60 * 1000), async (req, res) => {
 app.post('/api/login', rateLimit(10, 15 * 60 * 1000), async (req, res) => {
   try {
     const { username, password } = req.body;
+    // IP sınırına ek olarak hesap başına sınır: farklı IP'lerden tek hesaba şifre denemesi
+    if (typeof username === 'string' && overLimit(`login-account:${username.trim().toLowerCase()}`, 20, 15 * 60 * 1000)) {
+      return res.status(429).json(TOO_MANY);
+    }
     const result = await authManager.login(username, password);
     res.json({ success: true, ...result });
   } catch (e: any) {
@@ -111,12 +121,24 @@ app.post('/api/logout', async (req, res) => {
   res.json({ success: true });
 });
 
-// E-POSTA DOĞRULAMA (YENİ)
+// E-POSTA DOĞRULAMA (giriş yapmış kullanıcı; sikke satın almadan önce zorunlu)
+app.post('/api/verify-email/send', rateLimit(5, 15 * 60 * 1000), async (req, res) => {
+  try {
+    const me = await authFromHeader(req);
+    if (!me) return res.status(401).json({ success: false, message: 'Giriş yapmalısınız' });
+    await authManager.requestEmailVerification(me.userId);
+    res.json({ success: true, message: 'Doğrulama kodu e-postana gönderildi. Kod 15 dakika geçerli.' });
+  } catch (e: any) {
+    res.status(400).json({ success: false, message: e.message });
+  }
+});
+
 app.post('/api/verify-email', rateLimit(10, 15 * 60 * 1000), async (req, res) => {
   try {
-    const { email, code } = req.body;
-    await authManager.verifyEmail(email, code);
-    res.json({ success: true, message: 'E-postanız başarıyla doğrulandı.' });
+    const me = await authFromHeader(req);
+    if (!me) return res.status(401).json({ success: false, message: 'Giriş yapmalısınız' });
+    await authManager.verifyEmail(me.userId, req.body?.code);
+    res.json({ success: true, message: 'E-postan doğrulandı.' });
   } catch (e: any) {
     res.status(400).json({ success: false, message: e.message });
   }
@@ -301,7 +323,7 @@ app.post('/api/admin/give-sikke', async (req, res) => {
 const httpServer = createServer(app);
 const io = new Server(httpServer, {
   cors: {
-    origin: "*",
+    origin: allowedOrigins,
     methods: ["GET", "POST"],
     credentials: false
   }

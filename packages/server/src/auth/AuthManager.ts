@@ -1,13 +1,58 @@
 import { supabase } from '../supabase.js';
 import bcrypt from 'bcryptjs';
-import { v4 as uuidv4 } from 'uuid';
-import { createHash, randomInt, timingSafeEqual } from 'crypto';
+import { createHash, randomBytes, randomInt, timingSafeEqual } from 'crypto';
 
-const RESET_CODE_TTL_MS = 15 * 60 * 1000;   // Sıfırlama kodu 15 dk geçerli
-const RESET_RESEND_COOLDOWN_MS = 60 * 1000; // Aynı hesaba en fazla dakikada bir kod
-const RESET_MAX_ATTEMPTS = 5;               // 5 yanlış denemede kod geçersiz olur
+const CODE_TTL_MS = 15 * 60 * 1000;        // Sıfırlama/doğrulama kodu 15 dk geçerli
+const CODE_RESEND_COOLDOWN_MS = 60 * 1000; // Aynı hesaba en fazla dakikada bir kod
+const CODE_MAX_ATTEMPTS = 5;               // 5 yanlış denemede kod geçersiz olur
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const BCRYPT_COST = 12;
+// Olmayan kullanıcıda da bcrypt çalışsın: cevap süresinden kayıtlı kullanıcı adları öğrenilemesin
+const DUMMY_HASH = bcrypt.hashSync('cumor-olmayan-kullanici', BCRYPT_COST);
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
+
+// Oturum token'ı: istemciye rastgele 32 bayt verilir, veritabanında sadece SHA-256'sı tutulur
+// (sessions.token UUID kolonu olduğu için hash'in ilk 16 baytı UUID biçiminde yazılır; şema değişmez)
+export const sessionKey = (token: string) =>
+  sha256(token).slice(0, 32).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
+const isSessionToken = (token: unknown): token is string => typeof token === 'string' && /^[0-9a-f]{64}$/.test(token);
+
+// 6 haneli tek kullanımlık kodlar profilde `${kind}_code_hash / _expires_at / _attempts` kolonlarında tutulur (düz kod saklanmaz)
+type CodeKind = 'reset' | 'verify';
+
+// Yeni kod üret ve hash'ini yaz; dakikada birden sık istenirse null döner
+async function issueCode(userId: string, kind: CodeKind, prevExpiresAt: string | null): Promise<string | null> {
+  const sentAt = prevExpiresAt ? new Date(prevExpiresAt).getTime() - CODE_TTL_MS : 0;
+  if (Date.now() - sentAt < CODE_RESEND_COOLDOWN_MS) return null;
+  const code = randomInt(100000, 1000000).toString();
+  const { error } = await supabase.from('profiles').update({
+    [`${kind}_code_hash`]: sha256(code),
+    [`${kind}_expires_at`]: new Date(Date.now() + CODE_TTL_MS).toISOString(),
+    [`${kind}_attempts`]: 0,
+  }).eq('id', userId);
+  if (error) throw new Error('Kod şu an gönderilemiyor.');
+  return code;
+}
+
+// Kodu kontrol et. Deneme hakkı karşılaştırmadan ÖNCE koşullu güncellemeyle düşülür:
+// aynı anda atılan yüzlerce istek de 5 deneme sınırını aşamaz (sayacı ilk kapan geçer, diğerleri reddedilir)
+async function consumeCode(row: any, kind: CodeKind, code: unknown, invalid: string): Promise<void> {
+  const hash = row[`${kind}_code_hash`], expiresAt = row[`${kind}_expires_at`], used = row[`${kind}_attempts`] || 0;
+  if (typeof code !== 'string' || !/^\d{6}$/.test(code.trim())) throw new Error(invalid);
+  if (!hash || !expiresAt || new Date(expiresAt).getTime() < Date.now() || used >= CODE_MAX_ATTEMPTS) throw new Error(invalid);
+
+  const { data: claimed } = await supabase.from('profiles')
+    .update({ [`${kind}_attempts`]: used + 1 })
+    .eq('id', row.id).eq(`${kind}_attempts`, used)
+    .select('id');
+  if (!claimed?.length) throw new Error(invalid);
+
+  if (!timingSafeEqual(Buffer.from(sha256(code.trim())), Buffer.from(hash))) {
+    const left = CODE_MAX_ATTEMPTS - used - 1;
+    throw new Error(left > 0 ? `Kod hatalı. ${left} deneme hakkın kaldı.` : invalid);
+  }
+}
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
 // Şifre kuralı: kayıt ve şifre sıfırlama aynı kuralı kullanır
@@ -49,6 +94,7 @@ export interface UserProfile {
   sikke: number;
   equippedBuilding: string;
   equippedAvatar: string;
+  emailVerified?: boolean; // Sikke satın almak için gerekli
   awardGaddar?: number;
   awardSanssiz?: number;
   awardBorsa?: number;
@@ -81,29 +127,14 @@ export class AuthManager {
         throw new Error('Bu kullanıcı adı veya e-posta zaten alınmış!');
     }
 
-    // İlk kullanıcı mı? Super Admin olur
-    const { count } = await supabase.from('profiles').select('*', { count: 'exact', head: true });
-    const isFirstUser = count === 0;
-
-    const passwordHash = await bcrypt.hash(password, 10);
-    
-    // 6 HANELİ DOĞRULAMA KODU OLUŞTUR (kriptografik rastgele)
-    const verificationCode = randomInt(100000, 1000000).toString();
-
-    // Profile ekle (is_verified: false ve verification_token ile)
+    // Kayıtta e-posta doğrulaması istenmez; sikke satın almadan önce istenir (requestEmailVerification)
     const { data: newUser, error: insertError } = await supabase
         .from('profiles')
         .insert({
             email: email.toLowerCase(),
             username: trimmed.toLowerCase(),
             display_name: trimmed,
-            password_hash: passwordHash,
-            is_admin: isFirstUser,
-            // E-posta doğrulamasını iptal ettik, ileride açmak için alttaki satırları açıp üsttekileri silin:
-            // is_verified: false,
-            // verification_token: verificationCode
-            is_verified: true,
-            verification_token: null
+            password_hash: await bcrypt.hash(password, BCRYPT_COST),
         })
         .select('id')
         .single();
@@ -113,28 +144,8 @@ export class AuthManager {
         throw new Error('Kayıt olurken bir hata oluştu.');
     }
 
-    const userId = newUser.id;
-
-    // Brevo ile E-posta Gönderme (6 Haneli Kod)
-    // Doğrulama kapalıyken mail atma: işe yaramıyor ve herkes başka birinin adresine bizim adımıza mail attırabiliyordu
-    const EMAIL_VERIFICATION_ENABLED = false; // Doğrulamayı açınca true yap (yukarıdaki is_verified satırlarıyla birlikte)
-    if (EMAIL_VERIFICATION_ENABLED) {
-        try {
-            await sendEmail(email.toLowerCase(), trimmed, 'CUMOR - E-Posta Doğrulama Kodunuz', codeEmail(
-                `CUMOR'a Hoş Geldin, ${escapeHtml(trimmed)}!`,
-                'Kayıt işlemini tamamlamak için aşağıdaki 6 haneli doğrulama kodunu kullanabilirsin:',
-                verificationCode,
-                'Eğer bu kaydı sen yapmadıysan bu e-postayı dikkate alma.'));
-            console.log(`📧 Doğrulama kodu maili gönderildi: ${email}`);
-        } catch (err) {
-            console.error("Brevo Mail Gönderme Hatası:", err);
-        }
-    }
-
-    console.log(`✅ Kayıt: ${trimmed} (admin: ${isFirstUser})`);
-    // E-posta doğrulamasını iptal ettik, ileride açmak için alttaki satırı açıp üsttekini silin:
-    // return { success: true, message: "Kayıt başarılı! Lütfen e-postanıza gönderilen 6 haneli doğrulama kodunu girin.", userId };
-    return { success: true, message: "Kayıt başarılı! Şimdi giriş yapabilirsiniz.", userId };
+    console.log(`✅ Kayıt: ${trimmed}`);
+    return { success: true, message: "Kayıt başarılı! Şimdi giriş yapabilirsiniz.", userId: newUser.id };
   }
 
   // GİRİŞ: Kullanıcı adı VEYA e-posta ile oturum aç
@@ -151,60 +162,68 @@ export class AuthManager {
         .single();
 
     // Tek tip hata: "kullanıcı yok" ile "şifre yanlış" ayrımı kayıtlı kullanıcıları ele veriyordu
-    if (error || !userDoc) throw new Error('Kullanıcı adı veya şifre hatalı!');
-
-    // E-posta doğrulama kontrolü iptal edildi
-    // if (userDoc.is_verified === false) {
-    //     throw new Error('E-posta adresiniz henüz doğrulanmamış. Lütfen kayıt olurken gönderilen doğrulama kodunu girin.');
-    // }
+    if (error || !userDoc) {
+        await bcrypt.compare(password, DUMMY_HASH);
+        throw new Error('Kullanıcı adı veya şifre hatalı!');
+    }
 
     const isValid = await bcrypt.compare(password, userDoc.password_hash);
     if (!isValid) throw new Error('Kullanıcı adı veya şifre hatalı!');
 
-    // Oturum oluştur
-    const token = uuidv4();
-    await supabase.from('sessions').insert({
-        token,
-        user_id: userDoc.id
-    });
+    // Eski (düşük maliyetli) hash'i şifre elimizdeyken güncelle; başarısız olursa giriş yine olur
+    if (bcrypt.getRounds(userDoc.password_hash) < BCRYPT_COST) {
+        const { error: rehashError } = await supabase.from('profiles')
+            .update({ password_hash: await bcrypt.hash(password, BCRYPT_COST) }).eq('id', userDoc.id);
+        if (rehashError) console.error('Rehash hatası:', rehashError.message);
+    }
+
+    // Oturum oluştur (DB'ye token'ın kendisi değil hash'i yazılır)
+    const token = randomBytes(32).toString('hex');
+    const { error: sessionError } = await supabase.from('sessions').insert({ token: sessionKey(token), user_id: userDoc.id });
+    if (sessionError) throw new Error('Oturum açılamadı, tekrar dene.');
+    // Süresi dolmuş eski oturumları temizle
+    supabase.from('sessions').delete().eq('user_id', userDoc.id).lt('created_at', new Date(Date.now() - SESSION_TTL_MS).toISOString())
+        .then(({ error: e }) => { if (e) console.error('Oturum temizleme hatası:', e.message); });
 
     console.log(`✅ Giriş: ${trimmed}`);
     return { token, userId: userDoc.id, isAdmin: userDoc.is_admin || false, username: userDoc.display_name || userDoc.username };
   }
 
-  // E-POSTA DOĞRULAMA (6 HANELİ KOD)
-  async verifyEmail(email: string, code: string): Promise<boolean> {
-      if (!email || !code) throw new Error("E-posta ve doğrulama kodu gereklidir.");
+  // E-POSTA DOĞRULAMA 1/2: giriş yapmış kullanıcının e-postasına kod gönder (sikke satın almadan önce zorunlu)
+  async requestEmailVerification(userId: string): Promise<void> {
+      const { data: u, error } = await supabase.from('profiles')
+          .select('email, username, display_name, email_verified_at, verify_expires_at').eq('id', userId).single();
+      // Kolon yoksa supabase_auth_hardening.sql çalıştırılmamıştır
+      if (error || !u) throw new Error('E-posta doğrulama şu an yapılamıyor.');
+      if (u.email_verified_at) throw new Error('E-postan zaten doğrulanmış.');
 
-      const trimmedEmail = email.trim().toLowerCase();
+      const code = await issueCode(userId, 'verify', u.verify_expires_at);
+      if (!code) throw new Error('Yeni kod için bir dakika bekle.');
 
-      const { data: user, error } = await supabase
-          .from('profiles')
-          .select('id, verification_token')
-          .eq('email', trimmedEmail)
-          .single();
+      const name = u.display_name || u.username;
+      await sendEmail(u.email, name, 'CUMOR - E-Posta Doğrulama Kodun', codeEmail(
+          `Merhaba ${escapeHtml(name)},`,
+          'E-postanı doğrulamak için aşağıdaki 6 haneli kodu kullan. Kod 15 dakika geçerli.',
+          code,
+          'Bu isteği sen yapmadıysan bu e-postayı dikkate alma.'));
+  }
 
-      if (error || !user) {
-          throw new Error("Kullanıcı bulunamadı.");
-      }
+  // E-POSTA DOĞRULAMA 2/2
+  async verifyEmail(userId: string, code: unknown): Promise<void> {
+      const invalid = 'Kod hatalı veya süresi dolmuş. Yeni kod isteyebilirsin.';
+      const { data: u } = await supabase.from('profiles')
+          .select('id, verify_code_hash, verify_expires_at, verify_attempts').eq('id', userId).single();
+      if (!u) throw new Error(invalid);
+      await consumeCode(u, 'verify', code, invalid);
 
-      if (user.verification_token !== code.trim()) {
-          throw new Error("Hatalı doğrulama kodu!");
-      }
-
-      // Kullanıcıyı doğrulanmış olarak işaretle ve token'ı temizle
-      const { error: updateError } = await supabase
-          .from('profiles')
-          .update({
-              is_verified: true,
-              verification_token: null
-          })
-          .eq('id', user.id);
-
-      if (updateError) throw new Error("Doğrulama işlemi başarısız oldu.");
-
-      console.log(`✅ E-posta doğrulandı: ${user.id}`);
-      return true;
+      const { error } = await supabase.from('profiles').update({
+          email_verified_at: new Date().toISOString(),
+          verify_code_hash: null,
+          verify_expires_at: null,
+          verify_attempts: 0,
+      }).eq('id', userId);
+      if (error) throw new Error('Doğrulama kaydedilemedi, tekrar dene.');
+      console.log(`✅ E-posta doğrulandı: ${userId}`);
   }
   
   private async findByIdentifier(identifier: unknown) {
@@ -225,17 +244,9 @@ export class AuthManager {
     const user = await this.findByIdentifier(identifier);
     if (!user) return;
 
-    // Yeni kod çok sık istenmesin (mail kutusunu doldurma / Brevo kotası)
-    const sentAt = user.reset_expires_at ? new Date(user.reset_expires_at).getTime() - RESET_CODE_TTL_MS : 0;
-    if (Date.now() - sentAt < RESET_RESEND_COOLDOWN_MS) return;
-
-    const code = randomInt(100000, 1000000).toString();
-    const { error } = await supabase.from('profiles').update({
-        reset_code_hash: sha256(code),
-        reset_expires_at: new Date(Date.now() + RESET_CODE_TTL_MS).toISOString(),
-        reset_attempts: 0,
-    }).eq('id', user.id);
-    if (error) throw new Error('Sıfırlama şu an yapılamıyor.');
+    // Yeni kod çok sık istenmesin (mail kutusunu doldurma / Brevo kotası); sessizce dön, hesabın varlığı belli olmasın
+    const code = await issueCode(user.id, 'reset', user.reset_expires_at);
+    if (!code) return;
 
     const name = user.display_name || user.username;
     await sendEmail(user.email, name, 'CUMOR - Şifre Sıfırlama Kodun', codeEmail(
@@ -250,22 +261,13 @@ export class AuthManager {
   async resetPassword(identifier: unknown, code: unknown, newPassword: unknown): Promise<void> {
     const invalid = 'Kod hatalı veya süresi dolmuş. Yeni kod isteyebilirsin.';
     assertStrongPassword(newPassword);
-    if (typeof code !== 'string' || !/^\d{6}$/.test(code.trim())) throw new Error(invalid);
 
     const user = await this.findByIdentifier(identifier);
-    if (!user || !user.reset_code_hash || !user.reset_expires_at) throw new Error(invalid);
-    if (new Date(user.reset_expires_at).getTime() < Date.now() || (user.reset_attempts || 0) >= RESET_MAX_ATTEMPTS) throw new Error(invalid);
-
-    const ok = timingSafeEqual(Buffer.from(sha256(code.trim())), Buffer.from(user.reset_code_hash));
-    if (!ok) {
-        const attempts = (user.reset_attempts || 0) + 1;
-        await supabase.from('profiles').update({ reset_attempts: attempts }).eq('id', user.id);
-        const left = RESET_MAX_ATTEMPTS - attempts;
-        throw new Error(left > 0 ? `Kod hatalı. ${left} deneme hakkın kaldı.` : invalid);
-    }
+    if (!user) throw new Error(invalid);
+    await consumeCode(user, 'reset', code, invalid);
 
     const { error } = await supabase.from('profiles').update({
-        password_hash: await bcrypt.hash(newPassword, 10),
+        password_hash: await bcrypt.hash(newPassword, BCRYPT_COST),
         reset_code_hash: null,
         reset_expires_at: null,
         reset_attempts: 0,
@@ -279,18 +281,19 @@ export class AuthManager {
 
   // TOKEN DOĞRULAMA: Token geçerli mi kontrol et (30 günden eski oturumlar geçersiz)
   async verifyToken(token: string): Promise<{ userId: string; isAdmin: boolean } | null> {
-    // sessions.token UUID kolonu: UUID olmayan değer Postgres hatası verir, baştan ele
-    if (typeof token !== 'string' || !/^[0-9a-f-]{36}$/i.test(token)) return null;
+    // Eski biçim (düz UUID) token'lar da burada elenir: o oturumlar bir kez yeniden giriş ister
+    if (!isSessionToken(token)) return null;
+    const key = sessionKey(token);
 
     const { data: sessionDoc } = await supabase
         .from('sessions')
         .select('user_id, created_at')
-        .eq('token', token)
+        .eq('token', key)
         .single();
 
     if (!sessionDoc) return null;
-    if (Date.now() - new Date(sessionDoc.created_at).getTime() > 30 * 24 * 60 * 60 * 1000) {
-        await supabase.from('sessions').delete().eq('token', token);
+    if (Date.now() - new Date(sessionDoc.created_at).getTime() > SESSION_TTL_MS) {
+        await supabase.from('sessions').delete().eq('token', key);
         return null;
     }
 
@@ -327,6 +330,7 @@ export class AuthManager {
       sikke: d.sikke || 0,
       equippedBuilding: d.equipped_building || 'default',
       equippedAvatar: d.equipped_avatar || 'default',
+      emailVerified: !!d.email_verified_at,
       awardGaddar: d.award_gaddar || 0,
       awardSanssiz: d.award_sanssiz || 0,
       awardBorsa: d.award_borsa || 0
@@ -411,6 +415,7 @@ export class AuthManager {
 
   // ÇIKIŞ
   async logout(token: string): Promise<void> {
-    await supabase.from('sessions').delete().eq('token', token);
+    if (!isSessionToken(token)) return;
+    await supabase.from('sessions').delete().eq('token', sessionKey(token));
   }
 }
