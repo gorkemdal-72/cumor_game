@@ -15,22 +15,25 @@ ADD COLUMN IF NOT EXISTS verify_attempts INTEGER NOT NULL DEFAULT 0;
 -- DELETE FROM public.sessions;
 
 
--- ===== KONTROLLER (sadece okur, hiçbir şeyi değiştirmez) =====
-
--- A. Tüm tablolarda rls_acik = true olmalı
-select tablename, rowsecurity as rls_acik from pg_tables where schemaname = 'public' order by 1;
-
--- B. Policy listesi BOŞ olmalı (policy yok = anon/authenticated için tamamen kapalı; sunucu service_role ile geçer)
-select tablename, policyname, roles, cmd from pg_policies where schemaname = 'public';
-
--- C. Sikke fonksiyonlarını sadece service_role (ve sahibi postgres) çağırabilmeli; anon/authenticated/PUBLIC görünmemeli
-select p.proname as fonksiyon,
-       p.prosecdef as security_definer, -- false olmalı
-       coalesce(array_to_string(p.proacl, ', '), 'VARSAYILAN (herkes!)') as yetkiler
+-- ===== KONTROL (sadece okur; SQL Editor sadece son sorgunun sonucunu gösterdiği için hepsi tek sorguda) =====
+-- Beklenen:
+--   A_rls       : her tabloda sonuc = true
+--   B_policy    : HİÇ satır olmamalı (policy yok = anon/authenticated için tamamen kapalı; sunucu service_role ile geçer)
+--   C_fonksiyon : secdef=false; yetkide sadece postgres ve service_role. "anon", "authenticated", "=X/" (PUBLIC) ya da "VARSAYILAN" görünmemeli
+--   D_kolon     : 4 satır
+select 'A_rls' as kontrol, tablename::text as ad, rowsecurity::text as sonuc
+from pg_tables where schemaname = 'public'
+union all
+select 'B_policy', tablename || '.' || policyname, cmd
+from pg_policies where schemaname = 'public'
+union all
+select 'C_fonksiyon', p.proname::text,
+       'secdef=' || p.prosecdef || ' yetki=' || coalesce(array_to_string(p.proacl, ', '), 'VARSAYILAN (herkes!)')
 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-where n.nspname = 'public' and p.proname in ('add_sikke', 'buy_cosmetic');
-
--- D. Yeni kolonlar eklendi mi? (4 satır)
-select column_name from information_schema.columns
+where n.nspname = 'public' and p.proname in ('add_sikke', 'buy_cosmetic')
+union all
+select 'D_kolon', column_name::text, 'var'
+from information_schema.columns
 where table_schema = 'public' and table_name = 'profiles'
-  and column_name in ('email_verified_at', 'verify_code_hash', 'verify_expires_at', 'verify_attempts');
+  and column_name in ('email_verified_at', 'verify_code_hash', 'verify_expires_at', 'verify_attempts')
+order by 1, 2;
