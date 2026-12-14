@@ -1,6 +1,6 @@
 // Hile/açık düzeltmelerinin kendi kendine testi. Çalıştır: npx tsx packages/server/src/game/RoomManager.selfcheck.ts
 import assert from 'node:assert/strict';
-import { GameStatus, PlayerColor, ResourceType } from '@cumor/shared';
+import { GameStatus, PlayerColor, ResourceType, BuildingType, settlementBlocker, type Building } from '@cumor/shared';
 import { RoomManager } from './RoomManager.js';
 
 function setup() {
@@ -147,6 +147,18 @@ function setup() {
   room.adminSetVP('c', 4);
   room.endTurn('a');
   assert.equal(player('c').victoryPoints, 4);
+}
+
+// 14. Köy kuralı (sunucu doğrular, istemci yeşil köşeleri bununla gösterir)
+{
+  const town: Building = { id: 't', type: BuildingType.SETTLEMENT, ownerId: 'b', coord: { q: 0, r: 0, vertexIndex: 0 } };
+  const road: Building = { id: 'r', type: BuildingType.ROAD, ownerId: 'a', coord: { q: 0, r: 0, edgeIndex: 1 } }; // köşe 1–2
+  const at = (vertexIndex: number) => ({ q: 0, r: 0, vertexIndex });
+  assert.match(settlementBlocker([town], at(0), 'a', false)!, /dolu/);
+  assert.match(settlementBlocker([town], at(1), 'a', false)!, /Çok yakın/);
+  assert.match(settlementBlocker([town], at(2), 'a', true)!, /yolunla bağlantı yok/);
+  assert.equal(settlementBlocker([town, road], at(2), 'a', true), null);
+  assert.equal(settlementBlocker([town], at(3), 'a', false), null); // kurulumda yol gerekmez
 }
 
 console.log('✅ RoomManager selfcheck: tüm kontroller geçti');

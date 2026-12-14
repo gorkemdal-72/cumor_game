@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { HexBoard } from './components/HexBoard';
 import { Lobby } from './components/Lobby';
-import { Tile, GameState, PlayerColor, Player, GameStatus, RoomInfo, Building, BuildingType, ResourceType, DevCardType, hexToPixel, getHexCorners } from '@cumor/shared';
+import { Tile, GameState, PlayerColor, Player, GameStatus, RoomInfo, Building, BuildingType, ResourceType, DevCardType, hexToPixel, getHexCorners, settlementBlocker } from '@cumor/shared';
 import { io, Socket } from 'socket.io-client';
 import { ToastContainer, toast } from 'react-toastify';
 import { ResourcePanel, MobileResourcePanel, MobileDevCardPanel } from './components/ResourcePanel';
@@ -299,7 +299,28 @@ function App() {
   const handleEndTurn = () => { socket.emit('end_turn'); setHasRolled(false); setTurnSubPhase('waiting'); };
   const startBuildRoad = () => setTurnSubPhase('road');
   const startBuildCity = () => setTurnSubPhase('city');
-  const startBuildSettlement = () => setTurnSubPhase('settlement');
+  // Köy kurulabilecek köşeler (sunucuyla aynı kural); anahtar HexBoard'daki gibi yuvarlanmış piksel
+  const findSettlementSpots = (needRoad: boolean) => {
+    const spots = new Set<string>();
+    for (const t of tiles) {
+      const { x, y } = hexToPixel(t.coord.q, t.coord.r, 50);
+      getHexCorners(x, y, 50).forEach((c, i) => {
+        if (!settlementBlocker(buildings, { q: t.coord.q, r: t.coord.r, vertexIndex: i }, myId || '', needRoad)) spots.add(`${Math.round(c.x)},${Math.round(c.y)}`);
+      });
+    }
+    return spots;
+  };
+  const startBuildSettlement = () => {
+    if (buildings.filter(b => b.ownerId === myId && b.type === BuildingType.SETTLEMENT).length >= 5) {
+      toast.error('5 köy sınırına ulaştın. Yeni köy için bir köyünü şehre yükselt.');
+      return;
+    }
+    if (findSettlementSpots(true).size === 0) {
+      toast.error('Köy kurabileceğin uygun köşe yok. Önce yolunu uzat: yeni köy kendi yolunun ucunda ve diğer binalardan en az 2 yol uzakta olmalı.', { autoClose: 6000 });
+      return;
+    }
+    setTurnSubPhase('settlement');
+  };
   const cancelBuild = () => setTurnSubPhase('waiting');
   const handleCreateRoom = (roomName: string, pass: string, playerName: string, color: PlayerColor) => socket.emit('create_room', { roomName, password: pass, playerName, playerColor: color });
   const handleJoinRoom = (roomId: string, pass: string, playerName: string, color: PlayerColor) => socket.emit('join_room', { roomId, password: pass, playerName, playerColor: color });
@@ -608,6 +629,7 @@ function App() {
                 onEdgeClick={handleEdgeClick}
                 onTileClick={handleTileClick}
                 highlightNumber={highlightNumber} // YENİ PROP
+                buildableVertices={isMyTurn && turnSubPhase === 'settlement' ? findSettlementSpots(gameStatus === GameStatus.PLAYING) : undefined}
               />
             </div>
 

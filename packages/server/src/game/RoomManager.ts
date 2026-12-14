@@ -1,5 +1,5 @@
 import { GameState, Tile, PlayerColor, GameStatus, RoomInfo, TerrainType, ResourceType, Building, BuildingType, TradeOffer, DevCardType, Player } from '@cumor/shared';
-import { hexToPixel, getHexCorners } from '@cumor/shared';
+import { hexToPixel, getHexCorners, settlementBlocker } from '@cumor/shared';
 
 const HEX_SIZE = 50;
 
@@ -747,22 +747,8 @@ export class RoomManager {
 
 
 
-    const targetPos = this.getVertexPixelPos(coords.q, coords.r, coords.vertexIndex);
-    const isOccupied = this.room.buildings.some(b => (b.type === BuildingType.SETTLEMENT || b.type === BuildingType.CITY) && b.coord.vertexIndex !== undefined && this.getDistance(targetPos, this.getVertexPixelPos(b.coord.q, b.coord.r, b.coord.vertexIndex!)) < 5);
-    if (isOccupied) throw new Error("Bu köşe dolu!");
-
-    // MESAFE KURALI: 2 yol mesafesi (yaklaşık 1 altıgen kenarı)
-    const isTooClose = this.room.buildings.some(b => (b.type === BuildingType.SETTLEMENT || b.type === BuildingType.CITY) && b.coord.vertexIndex !== undefined && this.getDistance(targetPos, this.getVertexPixelPos(b.coord.q, b.coord.r, b.coord.vertexIndex!)) < (HEX_SIZE + 5));
-    if (isTooClose) throw new Error("Çok yakın! Yapılar arası en az 2 yol mesafesi olmalı.");
-
-    if (!isSetup) {
-      const hasRoadConnection = this.room.buildings.some(b => {
-        if (b.ownerId !== playerId || b.type !== BuildingType.ROAD) return false;
-        const { start, end } = this.getRoadEndpoints(b.coord.q, b.coord.r, b.coord.edgeIndex!);
-        return this.getDistance(targetPos, start) < 5 || this.getDistance(targetPos, end) < 5;
-      });
-      if (!hasRoadConnection) throw new Error("Kendi yolunla bağlantı yok!");
-    }
+    const blocker = settlementBlocker(this.room.buildings, coords, playerId, !isSetup, HEX_SIZE);
+    if (blocker) throw new Error(blocker);
 
     // PARAYI ŞİMDİ KES (Tüm kontrollerden sonra)
     if (!isSetup) this.chargePlayer(playerId, BUILDING_COSTS[BuildingType.SETTLEMENT]);

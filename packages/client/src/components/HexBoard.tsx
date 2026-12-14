@@ -23,6 +23,7 @@ interface HexBoardProps {
   onEdgeClick?: (q: number, r: number, edgeIndex: number) => void;
   onTileClick?: (q: number, r: number) => void;
   highlightNumber?: number | null; // YENİ
+  buildableVertices?: Set<string>; // Köy kurulabilecek köşeler ("x,y" yuvarlanmış piksel)
 }
 
 // Helper: Pixel mesafesi ile bina bul
@@ -60,7 +61,7 @@ function findRoadAtPixel(buildings: Building[], mx: number, my: number): Buildin
   return undefined;
 }
 
-export function HexBoard({ tiles, buildings = [], players = [], onVertexClick, onEdgeClick, onTileClick, highlightNumber }: HexBoardProps) {
+export function HexBoard({ tiles, buildings = [], players = [], onVertexClick, onEdgeClick, onTileClick, highlightNumber, buildableVertices }: HexBoardProps) {
   const [hoveredVertex, setHoveredVertex] = useState<string | null>(null);
   const [hoveredEdge, setHoveredEdge] = useState<string | null>(null);
 
@@ -152,6 +153,9 @@ export function HexBoard({ tiles, buildings = [], players = [], onVertexClick, o
                 }}>
                   <circle cx={corner.x} cy={corner.y} r={14} fill="transparent" className="cursor-pointer"
                     onMouseEnter={() => setHoveredVertex(vId)} onMouseLeave={() => setHoveredVertex(null)} />
+                  {buildableVertices?.has(vKey) && !hasBuilding && (
+                    <circle cx={corner.x} cy={corner.y} r={6} fill="#4ade80" stroke="white" strokeWidth={1.5} className="animate-pulse pointer-events-none" />
+                  )}
                   {hoveredVertex === vId && !hasBuilding && (
                     <circle cx={corner.x} cy={corner.y} r={7} fill="white" className="opacity-80 pointer-events-none" />
                   )}
@@ -304,8 +308,9 @@ function HexTile({ tile, xSize, drawSize, isHighlighted }: { tile: Tile; xSize: 
       )}
 
       {/* VERGİ MEMURU - Uncle Sam */}
+      {/* Küçük ve sol üstte: ortadaki zar sayısını örtmesin (sayı dairesiyle çakışmayacak uzaklıkta) */}
       {tile.hasRobber && (
-        <g>
+        <g transform="translate(-24, -18) scale(0.6)">
           <clipPath id="robber-clip">
             <circle r={17} />
           </clipPath>
