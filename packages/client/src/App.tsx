@@ -20,7 +20,7 @@ import { Modal } from './components/Modal';
 import { DisconnectVotePanel } from './components/DisconnectVotePanel';
 import { WaitingRoom } from './components/WaitingRoom';
 import { Avatar } from './components/Avatar';
-import { RESOURCE_INFO } from './gameInfo';
+import { RESOURCE_INFO, CARD_INFO } from './gameInfo';
 
 // Zar sonrası "ne kazandın/kaybettin" bildirimi için: zar sonucu gelir, ardından gelen durum güncellemesinde farka bakılır
 let pendingDice: { die1: number; die2: number; total: number } | null = null;
@@ -526,6 +526,9 @@ function App() {
               const isMe = p.id === myId;
               const hasLongestRoad = longestRoadPlayerId === p.id;
               const hasLargestArmy = largestArmyPlayerId === p.id;
+              // Oynadığı kartlar herkese açık (isimler odada benzersiz; yeniden bağlanınca id değişse de isim aynı kalır)
+              const played = new Map<DevCardType, number>();
+              (playedCards ?? []).forEach(c => { if (c.playerName === p.name) played.set(c.card, (played.get(c.card) || 0) + 1); });
               return (
                 <div key={p.id}
                   className={`flex items-center gap-0.5 md:gap-1 px-1 md:px-2 py-0.5 md:py-1 rounded text-[10px] md:text-xs transition-all shrink-0 ${isActive
@@ -540,6 +543,17 @@ function App() {
                   <span className="text-yellow-400 font-bold">{p.victoryPoints}</span>
                   {hasLongestRoad && <span title="En Uzun Yol (+2 VP)" className="text-[10px]">🛤️</span>}
                   {hasLargestArmy && <span title="Vergi Rekortmeni (+2 VP)" className="text-[10px]">💼</span>}
+                  {played.size > 0 && (
+                    <span className="flex items-center gap-0.5 ml-0.5 pl-1 border-l border-purple-400/50"
+                      title={`${p.name} oynadığı kartlar: ${[...played].map(([c, n]) => `${CARD_INFO[c].name} ×${n}`).join(', ')}`}
+                      aria-label={`Oynadığı kartlar: ${[...played].map(([c, n]) => `${CARD_INFO[c].name} ${n} kez`).join(', ')}`}>
+                      {[...played].map(([c, n]) => (
+                        <span key={c} className="text-[10px] md:text-xs leading-none" aria-hidden>
+                          {CARD_INFO[c].icon}{n > 1 && <sub className="text-[8px] md:text-[9px] text-purple-200 font-bold">{n}</sub>}
+                        </span>
+                      ))}
+                    </span>
+                  )}
                   {isActive && <span className="text-[9px] text-yellow-300 animate-pulse">●</span>}
                   {/* Ban butonu - host görür, kendisi hariç */}
                   {myId === hostId && !isMe && (

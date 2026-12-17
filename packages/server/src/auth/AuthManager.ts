@@ -11,6 +11,11 @@ const BCRYPT_COST = 12;
 const DUMMY_HASH = bcrypt.hashSync('cumor-olmayan-kullanici', BCRYPT_COST);
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
+// ilike'ı joker karaktersiz (büyük/küçük harf duyarsız tam eşleşme) kullanmak için % _ \ kaçırılır
+export const likeExact = (s: string) => s.replace(/[\\%_]/g, '\\$&');
+// Giriş ve şifre sıfırlamada hesap araması: '@' varsa e-posta, yoksa kullanıcı adı.
+// Harf duyarsız: eski hesaplarda kullanıcı adı/e-posta küçük harfe çevrilmeden kaydedilmiş olabilir
+const identifierColumn = (key: string) => key.includes('@') ? 'email' : 'username';
 
 // Oturum token'ı: istemciye rastgele 32 bayt verilir, veritabanında sadece SHA-256'sı tutulur
 // (sessions.token UUID kolonu olduğu için hash'in ilk 16 baytı UUID biçiminde yazılır; şema değişmez)
@@ -153,12 +158,10 @@ export class AuthManager {
     if (typeof username !== 'string' || typeof password !== 'string') throw new Error('Kullanıcı adı veya şifre hatalı!');
     const trimmed = username.trim().toLowerCase();
 
-    // '@' içeriyorsa e-posta ile, içermiyorsa kullanıcı adı ile ara
-    const isEmail = trimmed.includes('@');
     const { data: userDoc, error } = await supabase
         .from('profiles')
         .select('*')
-        .eq(isEmail ? 'email' : 'username', trimmed)
+        .ilike(identifierColumn(trimmed), likeExact(trimmed))
         .single();
 
     // Tek tip hata: "kullanıcı yok" ile "şifre yanlış" ayrımı kayıtlı kullanıcıları ele veriyordu
@@ -232,7 +235,7 @@ export class AuthManager {
     const { data, error } = await supabase
         .from('profiles')
         .select('id, email, username, display_name, reset_code_hash, reset_expires_at, reset_attempts')
-        .eq(key.includes('@') ? 'email' : 'username', key)
+        .ilike(identifierColumn(key), likeExact(key))
         .maybeSingle();
     if (error) throw new Error('Sıfırlama şu an yapılamıyor.');
     return data;

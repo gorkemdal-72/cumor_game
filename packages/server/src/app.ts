@@ -100,7 +100,8 @@ app.post('/api/forgot', rateLimit(5, 15 * 60 * 1000), async (req, res) => {
   } catch (e: any) {
     console.error('Şifre sıfırlama kodu gönderilemedi:', e?.message || e);
   }
-  res.json({ success: true, message: 'Bu bilgilerle kayıtlı bir hesap varsa e-postasına 6 haneli kod gönderdik. Gelen kutunu (ve spam klasörünü) kontrol et.' });
+  // Aynı hesaba dakikada bir kod gider (e-postayla isteyip hemen kullanıcı adıyla tekrar istemek de buna girer); kullanıcıya söyle
+  res.json({ success: true, message: 'Bu bilgilerle kayıtlı bir hesap varsa e-postasına 6 haneli kod gönderdik. Gelen kutunu (ve spam klasörünü) kontrol et. Son 1 dakika içinde zaten kod istediysen yeni kod gönderilmez; önceki e-postadaki kodu kullan.' });
 });
 
 // ŞİFREMİ UNUTTUM 2/2: kod + yeni şifre
