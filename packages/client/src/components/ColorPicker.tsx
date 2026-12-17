@@ -44,8 +44,11 @@ export function ColorPicker({ value, onChange, others = [], size = 'md', label }
           <label title="Özel renk"
             className={`relative ${dim} shrink-0 rounded-full cursor-pointer transition-transform focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-amber-400 ${isCustom ? 'scale-110 shadow-[0_0_0_3px_rgba(251,191,36,0.6)]' : 'hover:scale-105'}`}
             style={{ background: 'conic-gradient(#ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000)' }}>
-            <span aria-hidden className="absolute inset-[5px] rounded-full border-2 border-slate-900 flex items-center justify-center text-slate-200 text-base font-bold leading-none"
-              style={{ backgroundColor: showCustom ? custom : '#0f172a' }}>{!showCustom && '+'}</span>
+            {/* Artı SVG: yazı karakteri "+" font ölçüleri yüzünden tam ortaya oturmuyordu */}
+            <span aria-hidden className="absolute inset-[5px] rounded-full border-2 border-slate-900 flex items-center justify-center text-slate-200"
+              style={{ backgroundColor: showCustom ? custom : '#0f172a' }}>
+              {!showCustom && <svg viewBox="0 0 10 10" className="w-2.5 h-2.5"><path d="M5 1v8M1 5h8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>}
+            </span>
             <input type="color" value={custom} onChange={e => setCustom(e.target.value)} aria-label="Özel renk seç"
               className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
           </label>
