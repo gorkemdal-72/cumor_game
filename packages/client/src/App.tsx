@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { HexBoard } from './components/HexBoard';
 import { Lobby } from './components/Lobby';
-import { Tile, GameState, PlayerColor, Player, GameStatus, RoomInfo, Building, BuildingType, ResourceType, DevCardType, hexToPixel, getHexCorners, settlementBlocker } from '@cumor/shared';
+import { Tile, GameState, Player, GameStatus, RoomInfo, Building, BuildingType, ResourceType, DevCardType, hexToPixel, getHexCorners, settlementBlocker } from '@cumor/shared';
 import { io, Socket } from 'socket.io-client';
 import { ToastContainer, toast } from 'react-toastify';
 import { ResourcePanel, MobileResourcePanel, MobileDevCardPanel } from './components/ResourcePanel';
@@ -222,6 +222,7 @@ function App() {
     socket.on('join_success', () => setIsInGame(true));
     socket.on('error_message', (data: { message: string }) => toast.error(data.message));
     socket.on('system_alert', (data: { message: string }) => toast.info(data.message));
+    socket.on('color_notice', (data: { message: string }) => toast.warning(`🎨 ${data.message}`, { autoClose: 8000 }));
     socket.on('banned_from_room', (data: { message: string }) => {
       toast.error(data.message);
       setIsInGame(false);
@@ -322,8 +323,8 @@ function App() {
     setTurnSubPhase('settlement');
   };
   const cancelBuild = () => setTurnSubPhase('waiting');
-  const handleCreateRoom = (roomName: string, pass: string, playerName: string, color: PlayerColor) => socket.emit('create_room', { roomName, password: pass, playerName, playerColor: color });
-  const handleJoinRoom = (roomId: string, pass: string, playerName: string, color: PlayerColor) => socket.emit('join_room', { roomId, password: pass, playerName, playerColor: color });
+  const handleCreateRoom = (roomName: string, pass: string, playerName: string, color: string) => socket.emit('create_room', { roomName, password: pass, playerName, playerColor: color });
+  const handleJoinRoom = (roomId: string, pass: string, playerName: string, color: string) => socket.emit('join_room', { roomId, password: pass, playerName, playerColor: color });
   const handleStartGame = () => socket.emit('start_game');
   const handleVertexClick = (q: number, r: number, i: number) => {
     if (activePlayerId === myId) {
@@ -666,6 +667,7 @@ function App() {
                 hostId={hostId}
                 onStart={handleStartGame}
                 onLeave={() => { socket.emit('leave_room'); setIsInGame(false); setGameStatus(GameStatus.LOBBY); }}
+                onChangeColor={color => socket.emit('change_color', { color })}
               />
             )}
 

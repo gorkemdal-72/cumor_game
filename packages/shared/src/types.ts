@@ -38,7 +38,7 @@ export interface Player {
   id: string;
   userId?: string;  // Hesap sistemi: Firestore kullanıcı ID'si
   name: string;
-  color: PlayerColor;
+  color: string; // '#rrggbb' (eski oyun kayıtlarında 'red' gibi adlar olabilir)
   resources: Record<ResourceType, number>; // Kaynaklar + Altın
   victoryPoints: number;
   longestRoad: number;
@@ -53,17 +53,6 @@ export interface Player {
   equippedBuilding?: string; // Sikke sistemi ile alınan bina tasarımı
   equippedAvatar?: string;
   disconnected?: boolean;    // Oyun sırasında bağlantısı koptu (geri dönmesi bekleniyor)
-}
-
-export enum PlayerColor {
-  RED = 'red',
-  BLUE = 'blue',
-  ORANGE = 'orange',
-  WHITE = 'white',
-  GREEN = '#2ecc71',
-  PURPLE = '#9b59b6',
-  PINK = '#e91e63',
-  CYAN = '#00bcd4'
 }
 
 export interface Coord {

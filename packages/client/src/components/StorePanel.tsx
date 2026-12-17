@@ -1,10 +1,10 @@
 import { useState, useEffect } from 'react';
-import { COSMETICS_CATALOG, CosmeticItem, PlayerColor } from '@cumor/shared';
+import { COSMETICS_CATALOG, CosmeticItem, PLAYER_PALETTE } from '@cumor/shared';
 import { toast } from 'react-toastify';
 import { BuildingShape } from './BuildingShape';
 import { Modal } from './Modal';
 import { Avatar } from './Avatar';
-import { COLOR_NAMES } from './Lobby';
+import { ColorPicker } from './ColorPicker';
 
 interface StorePanelProps {
   socketUrl: string;
@@ -29,7 +29,7 @@ function DesignPreview({ design, color }: { design: string; color: string }) {
 }
 
 export function StorePanel({ socketUrl, userId, token, sikke, isAdmin = false, equippedBuilding, equippedAvatar, onUpdate }: StorePanelProps) {
-  const [previewColor, setPreviewColor] = useState<string>(PlayerColor.BLUE);
+  const [previewColor, setPreviewColor] = useState(PLAYER_PALETTE[1].color);
   const [ownedIds, setOwnedIds] = useState<string[] | null>(null);
   const [confirmItem, setConfirmItem] = useState<CosmeticItem | null>(null);
   const [busy, setBusy] = useState(false);
@@ -88,15 +88,7 @@ export function StorePanel({ socketUrl, userId, token, sikke, isAdmin = false, e
       </section>
 
       <section className="card p-4 flex flex-wrap items-center gap-3" aria-label="Önizleme rengi">
-        <span className="label !mb-0" id="preview-color-label">Önizleme rengi: {COLOR_NAMES[Object.entries(PlayerColor).find(([, v]) => v === previewColor)?.[0] ?? '']}</span>
-        <div className="flex flex-wrap gap-2" role="radiogroup" aria-labelledby="preview-color-label">
-          {Object.entries(PlayerColor).map(([key, c]) => (
-            <button key={c} type="button" role="radio" aria-checked={previewColor === c} aria-label={COLOR_NAMES[key]} title={COLOR_NAMES[key]}
-              onClick={() => setPreviewColor(c)}
-              className={`w-8 h-8 rounded-full border-2 transition-transform focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${previewColor === c ? 'border-amber-400 scale-110' : 'border-slate-600 hover:scale-105'}`}
-              style={{ backgroundColor: c }} />
-          ))}
-        </div>
+        <ColorPicker value={previewColor} onChange={setPreviewColor} label="Önizleme rengi" size="sm" />
         <span className="text-xs text-slate-500 w-full">Oyunda hangi rengi seçersen binaların ve avatarının arka planı o renk olur.</span>
       </section>
 

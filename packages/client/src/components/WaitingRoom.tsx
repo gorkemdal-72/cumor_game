@@ -1,5 +1,6 @@
 import type { Player } from '@cumor/shared';
 import { Avatar } from './Avatar';
+import { ColorPicker } from './ColorPicker';
 
 const MIN_PLAYERS = 3;
 const MAX_PLAYERS = 5;
@@ -10,13 +11,15 @@ interface Props {
   hostId: string | null;
   onStart: () => void;
   onLeave: () => void;
+  onChangeColor: (color: string) => void;
 }
 
 // Oda lobisi: oyun başlamadan önce kimler var, kaç kişi eksik, kim başlatabilir
-export function WaitingRoom({ players, myId, hostId, onStart, onLeave }: Props) {
+export function WaitingRoom({ players, myId, hostId, onStart, onLeave, onChangeColor }: Props) {
   const isHost = myId === hostId;
   const missing = Math.max(0, MIN_PLAYERS - players.length);
   const host = players.find(p => p.id === hostId);
+  const me = players.find(p => p.id === myId);
 
   return (
     <div className="absolute inset-0 z-40 flex items-center justify-center p-3 bg-slate-950/60 backdrop-blur-[2px]">
@@ -50,6 +53,13 @@ export function WaitingRoom({ players, myId, hostId, onStart, onLeave }: Props) 
             </li>
           ))}
         </ul>
+
+        {/* Oyun başlayana kadar renk değiştirilebilir; başkasına çok yakın renkler kapalı */}
+        {me && (
+          <div className="mb-5 bg-slate-900/40 border border-slate-700/60 rounded-xl p-3">
+            <ColorPicker value={me.color} onChange={onChangeColor} others={players.filter(p => p.id !== myId)} label="Rengin" size="sm" />
+          </div>
+        )}
 
         {isHost ? (
           <button onClick={onStart} disabled={missing > 0} className="btn btn-primary w-full !py-3"

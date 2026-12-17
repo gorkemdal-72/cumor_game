@@ -1,5 +1,5 @@
-import { GameState, Tile, PlayerColor, GameStatus, RoomInfo, TerrainType, ResourceType, Building, BuildingType, TradeOffer, DevCardType, Player } from '@cumor/shared';
-import { hexToPixel, getHexCorners, settlementBlocker } from '@cumor/shared';
+import { GameState, Tile, GameStatus, RoomInfo, TerrainType, ResourceType, Building, BuildingType, TradeOffer, DevCardType, Player } from '@cumor/shared';
+import { hexToPixel, getHexCorners, settlementBlocker, isHexColor, colorClashWith, firstFreeColor, PLAYER_PALETTE } from '@cumor/shared';
 
 const HEX_SIZE = 50;
 
@@ -164,14 +164,23 @@ export class RoomManager {
 
   // OYUNCU EKLEME: Lobide yeni oyuncu odaya katılır
   // Maksimum 5 kişi (5 kişide büyük harita oluşturulacak)
-  addPlayer(id: string, name: string, color: PlayerColor, userId?: string, equippedBuilding: string = 'default', equippedAvatar: string = 'default') {
+  // Renk başkasınınkine çok yakınsa giriş engellenmez: boştaki ilk hazır renk verilir ve oyuncuya söylenecek mesaj döner
+  addPlayer(id: string, name: string, color: string, userId?: string, equippedBuilding: string = 'default', equippedAvatar: string = 'default'): string | null {
     if (this.room.status !== GameStatus.LOBBY) throw new Error("Oyun başladı, giriş yapılamaz!");
     if (this.room.players.length >= 5) throw new Error("Oda dolu! (Maks 5 kişi)");
     name = typeof name === 'string' ? name.trim().slice(0, 20) : '';
     if (!name) throw new Error("Takma ad gerekli!");
-    if (!Object.values(PlayerColor).includes(color)) throw new Error("Geçersiz renk!");
+    if (!isHexColor(color)) throw new Error("Geçersiz renk!");
     if (this.room.players.some(p => p.name.toLowerCase() === name.toLowerCase())) throw new Error("İsim alınmış.");
-    if (this.room.players.some(p => p.color === color)) throw new Error("Renk alınmış.");
+    color = color.toLowerCase();
+    let notice: string | null = null;
+    const clash = colorClashWith(color, this.room.players);
+    if (clash) {
+      const free = firstFreeColor(this.room.players);
+      if (!free) throw new Error("Odada uygun renk kalmadı.");
+      notice = `Seçtiğin renk ${clash.name} oyuncusunun rengine çok yakındı, sana ${PLAYER_PALETTE.find(p => p.color === free)!.name} verildi. Bekleme odasından değiştirebilirsin.`;
+      color = free;
+    }
 
     // Boş kart eli oluştur (tüm kart tipleri 0'dan başlar)
     const emptyCardHand = {
@@ -196,6 +205,18 @@ export class RoomManager {
       equippedAvatar
     });
     if (!this.room.hostId) this.room.hostId = id;
+    return notice;
+  }
+
+  // Oyun başlayana kadar renk değiştirilebilir; başkasınınkine çok yakın renk reddedilir
+  changeColor(playerId: string, color: unknown) {
+    if (this.room.status !== GameStatus.LOBBY) throw new Error("Oyun başladı, renk değiştirilemez.");
+    if (!isHexColor(color)) throw new Error("Geçersiz renk!");
+    const player = this.room.players.find(p => p.id === playerId);
+    if (!player) throw new Error("Oyuncu bulunamadı.");
+    const clash = colorClashWith(color.toLowerCase(), this.room.players.filter(p => p.id !== playerId));
+    if (clash) throw new Error(`Bu renk ${clash.name} oyuncusunun rengine çok yakın, başka bir renk seç.`);
+    player.color = color.toLowerCase();
   }
 
   // OYUNCU DISCONNECT: Oyun sırasında bağlantı koptuğunda silme, "disconnected" işaretle

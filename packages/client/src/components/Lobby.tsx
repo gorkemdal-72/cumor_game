@@ -1,12 +1,13 @@
 import { useState } from 'react';
 
-import { GameStatus, PlayerColor, type RoomInfo } from '@cumor/shared';
+import { GameStatus, PLAYER_PALETTE, type RoomInfo } from '@cumor/shared';
+import { ColorPicker } from './ColorPicker';
 
 interface LobbyProps {
   rooms: RoomInfo[];
   defaultName: string;
-  onCreateRoom: (roomName: string, pass: string, playerName: string, color: PlayerColor) => void;
-  onJoinRoom: (roomId: string, pass: string, playerName: string, color: PlayerColor) => void;
+  onCreateRoom: (roomName: string, pass: string, playerName: string, color: string) => void;
+  onJoinRoom: (roomId: string, pass: string, playerName: string, color: string) => void;
 }
 
 // Oda durumlarının Türkçe etiketi (oyun içi başlık da kullanır)
@@ -19,14 +20,9 @@ export const STATUS_LABELS: Record<string, { label: string; className: string }>
   [GameStatus.FINISHED]: { label: 'Bitti', className: 'bg-slate-500/20 text-slate-400' },
 };
 
-export const COLOR_NAMES: Record<string, string> = {
-  RED: 'Kırmızı', BLUE: 'Mavi', ORANGE: 'Turuncu', WHITE: 'Beyaz',
-  GREEN: 'Yeşil', PURPLE: 'Mor', PINK: 'Pembe', CYAN: 'Turkuaz',
-};
-
 export function Lobby({ rooms, defaultName, onCreateRoom, onJoinRoom }: LobbyProps) {
   const [playerName, setPlayerName] = useState(defaultName.slice(0, 20));
-  const [selectedColor, setSelectedColor] = useState<PlayerColor>(PlayerColor.RED);
+  const [selectedColor, setSelectedColor] = useState(PLAYER_PALETTE[0].color);
 
   const [newRoomName, setNewRoomName] = useState('');
   const [newRoomPass, setNewRoomPass] = useState('');
@@ -62,22 +58,8 @@ export function Lobby({ rooms, defaultName, onCreateRoom, onJoinRoom }: LobbyPro
             />
           </div>
           <div className="flex-1">
-            <span className="label" id="color-label">Renk: {COLOR_NAMES[Object.entries(PlayerColor).find(([, v]) => v === selectedColor)?.[0] ?? '']}</span>
-            <div className="flex flex-wrap gap-2" role="radiogroup" aria-labelledby="color-label">
-              {Object.entries(PlayerColor).map(([key, c]) => (
-                <button
-                  key={c}
-                  type="button"
-                  role="radio"
-                  aria-checked={selectedColor === c}
-                  aria-label={COLOR_NAMES[key]}
-                  title={COLOR_NAMES[key]}
-                  onClick={() => setSelectedColor(c)}
-                  className={`w-9 h-9 rounded-full border-2 transition-transform focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${selectedColor === c ? 'border-amber-400 scale-110 shadow-[0_0_0_3px_rgba(251,191,36,0.25)]' : 'border-slate-600 hover:scale-105'}`}
-                  style={{ backgroundColor: c }}
-                />
-              ))}
-            </div>
+            <ColorPicker value={selectedColor} onChange={setSelectedColor} label="Renk" />
+            <p className="text-xs text-slate-500 mt-2">Odadaki birinin rengine çok yakınsa sana boş bir renk verilir; oyun başlayana kadar bekleme odasından değiştirebilirsin.</p>
           </div>
         </div>
         {!name && <p className="text-xs text-amber-400 mt-3">Odaya girmek için bir takma ad yaz.</p>}

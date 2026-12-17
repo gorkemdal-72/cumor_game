@@ -3,7 +3,7 @@ import { createServer } from 'http';
 import { Server } from 'socket.io';
 import cors from 'cors';
 import { RoomManager } from './game/RoomManager.js';
-import { PlayerColor, GameStatus, COSMETICS_CATALOG } from '@cumor/shared';
+import { GameStatus, COSMETICS_CATALOG } from '@cumor/shared';
 import { AuthManager } from './auth/AuthManager.js';
 import { HistoryManager } from './auth/HistoryManager.js';
 import { SocialManager } from './auth/SocialManager.js';
@@ -489,13 +489,14 @@ io.on('connection', (socket) => {
           if (profile) ({ equippedBuilding, equippedAvatar } = profile);
       }
 
-      newRoom.addPlayer(socket.id, data.playerName, data.playerColor, authInfo?.userId, equippedBuilding, equippedAvatar);
+      const colorNotice = newRoom.addPlayer(socket.id, data.playerName, data.playerColor, authInfo?.userId, equippedBuilding, equippedAvatar);
       rooms.set(roomId, newRoom);
       playerRoomMap.set(socket.id, roomId);
       socket.join(roomId);
       socket.emit('join_success');
       io.emit('room_list_update', Array.from(rooms.values()).map(r => r.getRoomInfo()));
       io.to(roomId).emit('game_state_update', newRoom.getGameState());
+      if (colorNotice) socket.emit('color_notice', { message: colorNotice });
     } catch (e: any) { socket.emit('error_message', { message: e.message }); }
   });
 
@@ -532,12 +533,24 @@ io.on('connection', (socket) => {
           if (profile) ({ equippedBuilding, equippedAvatar } = profile);
       }
 
-      room.addPlayer(socket.id, data.playerName, data.playerColor, authInfo?.userId, equippedBuilding, equippedAvatar);
+      const colorNotice = room.addPlayer(socket.id, data.playerName, data.playerColor, authInfo?.userId, equippedBuilding, equippedAvatar);
       playerRoomMap.set(socket.id, data.roomId);
       socket.join(data.roomId);
       socket.emit('join_success');
       io.emit('room_list_update', Array.from(rooms.values()).map(r => r.getRoomInfo()));
       io.to(data.roomId).emit('game_state_update', room.getGameState());
+      if (colorNotice) socket.emit('color_notice', { message: colorNotice });
+    } catch (e: any) { socket.emit('error_message', { message: e.message }); }
+  });
+
+  // BEKLEME ODASINDA RENK DEĞİŞTİRME (oyun başlayınca reddedilir)
+  socket.on('change_color', (data: { color: unknown }) => {
+    try {
+      const roomId = playerRoomMap.get(socket.id);
+      const room = roomId ? rooms.get(roomId) : undefined;
+      if (!room) return;
+      room.changeColor(socket.id, data?.color);
+      io.to(roomId!).emit('game_state_update', room.getGameState());
     } catch (e: any) { socket.emit('error_message', { message: e.message }); }
   });
 

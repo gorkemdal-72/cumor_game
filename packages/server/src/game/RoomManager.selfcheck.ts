@@ -1,13 +1,13 @@
 // Hile/açık düzeltmelerinin kendi kendine testi. Çalıştır: npx tsx packages/server/src/game/RoomManager.selfcheck.ts
 import assert from 'node:assert/strict';
-import { GameStatus, PlayerColor, ResourceType, BuildingType, settlementBlocker, type Building } from '@cumor/shared';
+import { GameStatus, ResourceType, BuildingType, settlementBlocker, type Building, PLAYER_PALETTE, MIN_COLOR_DISTANCE, colorDistance } from '@cumor/shared';
 import { RoomManager } from './RoomManager.js';
 
 function setup() {
   const room = new RoomManager('r1', 'Test');
-  room.addPlayer('a', 'Ali', PlayerColor.RED, 'user-a');
-  room.addPlayer('b', 'Banu', PlayerColor.BLUE, 'user-b');
-  room.addPlayer('c', 'Cem', PlayerColor.ORANGE);
+  room.addPlayer('a', 'Ali', '#ff0000', 'user-a');
+  room.addPlayer('b', 'Banu', '#1e88e5', 'user-b');
+  room.addPlayer('c', 'Cem', '#fb8c00');
   const state = (room as any).room;
   state.status = GameStatus.PLAYING;
   state.activePlayerId = 'a';
@@ -82,7 +82,7 @@ function setup() {
 // 8. Oyuncu adı/rengi doğrulanır
 {
   const room = new RoomManager('r2', 'Test');
-  assert.throws(() => room.addPlayer('x', '   ', PlayerColor.RED), /Takma ad/);
+  assert.throws(() => room.addPlayer('x', '   ', '#ff0000'), /Takma ad/);
   assert.throws(() => room.addPlayer('x', 'Ali', 'mor' as any), /Geçersiz renk/);
 }
 
@@ -159,6 +159,35 @@ function setup() {
   assert.match(settlementBlocker([town], at(2), 'a', true)!, /yolunla bağlantı yok/);
   assert.equal(settlementBlocker([town, road], at(2), 'a', true), null);
   assert.equal(settlementBlocker([town], at(3), 'a', false), null); // kurulumda yol gerekmez
+}
+
+// 15. Renk uzaklığı (CIEDE2000) ve hazır palet
+{
+  assert.ok(Math.abs(colorDistance('#ff0000', '#0000ff') - 52.88) < 0.05); // bilinen referans değer
+  assert.ok(Math.abs(colorDistance('#000000', '#ffffff') - 100) < 0.01);
+  for (const a of PLAYER_PALETTE) for (const b of PLAYER_PALETTE)
+    if (a !== b) assert.ok(colorDistance(a.color, b.color) >= MIN_COLOR_DISTANCE, `${a.name}-${b.name} çok yakın`);
+}
+
+// 16. Yakın renkle giren oyuncu engellenmez, boştaki ilk hazır renk verilir; bekleme odasında renk değişir
+{
+  const room = new RoomManager('r2', 'Renk');
+  assert.equal(room.addPlayer('a', 'Ali', '#FF0000'), null);
+  const notice = room.addPlayer('b', 'Banu', '#f00a0a'); // kırmızıya çok yakın
+  const state = (room as any).room;
+  assert.match(notice!, /Ali oyuncusunun rengine çok yakın/);
+  assert.equal(state.players[0].color, '#ff0000'); // küçük harfe çevrilir
+  assert.equal(state.players[1].color, '#1e88e5'); // ilk boş hazır renk (kırmızı dolu)
+  assert.throws(() => room.addPlayer('c', 'Cem', 'red'), /Geçersiz renk/);
+  assert.throws(() => room.addPlayer('c', 'Cem', '#12345'), /Geçersiz renk/);
+
+  assert.throws(() => room.changeColor('b', '#fe0101'), /Ali oyuncusunun rengine çok yakın/);
+  assert.throws(() => room.changeColor('b', 'javascript:alert(1)'), /Geçersiz renk/);
+  room.changeColor('b', '#2ECC71');
+  assert.equal(state.players[1].color, '#2ecc71');
+  room.changeColor('a', '#ff0101'); // kendi rengine yakın olması sorun değil
+  state.status = GameStatus.PLAYING;
+  assert.throws(() => room.changeColor('a', '#fdd835'), /Oyun başladı/);
 }
 
 console.log('✅ RoomManager selfcheck: tüm kontroller geçti');
