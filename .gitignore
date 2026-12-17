@@ -1,6 +1,7 @@
 # --- Bağımlılıklar (Asla yükleme) ---
 node_modules/
-yarn.lock # (Eğer npm kullanıyorsan buna gerek yok ama kalsın)
+# (npm kullanıldığı için yarn.lock gereksiz; .gitignore satır sonu yorumu desteklemez)
+yarn.lock
 
 # --- Build ve Derleme Çıktıları ---
 dist/
@@ -47,3 +48,13 @@ Thumbs.db
 # --- Araç çıktıları ---
 graphify-out/
 *.timestamp-*.mjs
+__pycache__/
+*.pyc
+
+# --- Kişisel belgeler (repoya ait değil) ---
+Staj_Defteri*.docx
+~$*
+
+# --- Baskı çıktıları (baski/uret/uret.py ile yeniden üretilir; sadece scriptler repoda) ---
+baski/*
+!baski/uret/
