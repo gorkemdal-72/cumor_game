@@ -190,4 +190,28 @@ function setup() {
   assert.throws(() => room.changeColor('a', '#fdd835'), /Oyun başladı/);
 }
 
+// 17. Misafir anahtarıyla geri dönme; anahtar oyun durumunda (herkese giden veride) görünmez; atılan misafir dönemez
+{
+  const room = new RoomManager('r3', 'Misafir');
+  const key = '11111111-2222-4333-8444-555555555555';
+  room.addPlayer('h', 'Host', '#ff0000', 'user-h');
+  room.addPlayer('g1', 'Misafir', '#1e88e5', undefined, 'default', 'default', key);
+  room.addPlayer('x', 'Üçüncü', '#fb8c00');
+  const state = (room as any).room;
+  state.status = GameStatus.PLAYING;
+  state.activePlayerId = 'g1';
+  state.buildings.push({ id: 'b', type: BuildingType.ROAD, ownerId: 'g1', coord: { q: 0, r: 0, edgeIndex: 0 } });
+  assert.ok(!JSON.stringify(room.getGameState()).includes(key));
+  room.disconnectPlayer('g1');
+  assert.equal(room.reconnectGuest('99999999-2222-4333-8444-555555555555', 'g2'), false);
+  assert.equal(room.reconnectGuest('user-h', 'g2'), false); // hesap kimliğiyle misafir koltuğu alınamaz
+  assert.equal(room.reconnectGuest(key, 'g2'), true);
+  assert.equal(state.activePlayerId, 'g2');
+  assert.equal(state.buildings[0].ownerId, 'g2');
+  assert.equal(state.players[1].disconnected, false);
+  room.banPlayer('h', 'g2');
+  assert.ok(room.isBanned(key));
+  assert.equal(room.findPlayerByGuestId(key), undefined);
+}
+
 console.log('✅ RoomManager selfcheck: tüm kontroller geçti');

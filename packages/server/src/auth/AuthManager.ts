@@ -1,4 +1,5 @@
 import { supabase } from '../supabase.js';
+import { UUID_RE } from './SocialManager.js';
 import bcrypt from 'bcryptjs';
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'crypto';
 
@@ -7,6 +8,8 @@ const CODE_RESEND_COOLDOWN_MS = 60 * 1000; // Aynı hesaba en fazla dakikada bir
 const CODE_MAX_ATTEMPTS = 5;               // 5 yanlış denemede kod geçersiz olur
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const BCRYPT_COST = 12;
+const REFERRAL_SIKKE = 50; // Davet ödülü: davet eden de gelen de ayrı ayrı alır
+const REFERRAL_MAX = 20;   // Davet eden en fazla 20 arkadaşı için ödül alır (sahte hesap açıp sikke toplanmasın)
 // Olmayan kullanıcıda da bcrypt çalışsın: cevap süresinden kayıtlı kullanıcı adları öğrenilemesin
 const DUMMY_HASH = bcrypt.hashSync('cumor-olmayan-kullanici', BCRYPT_COST);
 
@@ -108,7 +111,7 @@ export interface UserProfile {
 export class AuthManager {
 
   // KAYIT: Yeni hesap oluştur
-  async register(username: string, password: string, email: string): Promise<{ success: boolean; message: string; userId?: string }> {
+  async register(username: string, password: string, email: string, ref?: unknown): Promise<{ success: boolean; message: string; userId?: string }> {
     const trimmed = typeof username === 'string' ? username.trim() : '';
     // Sadece harf/rakam/_ : e-postadaki HTML enjeksiyonunu ve Supabase .or() filtre enjeksiyonunu kapatır
     if (!/^[\p{L}\p{N}_]{2,20}$/u.test(trimmed)) throw new Error('Kullanıcı adı 2-20 karakter olmalı ve sadece harf, rakam veya _ içermeli!');
@@ -149,8 +152,35 @@ export class AuthManager {
         throw new Error('Kayıt olurken bir hata oluştu.');
     }
 
+    // Davet linkiyle geldiyse davet edeni kaydet. Ayrı güncelleme: supabase_referral.sql çalıştırılmamışsa kayıt yine olur
+    if (typeof ref === 'string' && UUID_RE.test(ref) && ref !== newUser.id) {
+      const { error } = await supabase.from('profiles').update({ referred_by: ref }).eq('id', newUser.id);
+      if (error) console.error('Davet kaydı yapılamadı:', error.message);
+    }
+
     console.log(`✅ Kayıt: ${trimmed}`);
     return { success: true, message: "Kayıt başarılı! Şimdi giriş yapabilirsiniz.", userId: newUser.id };
+  }
+
+  // DAVET ÖDÜLÜ: davetle gelen oyuncu ilk oyununu bitirince bir kez verilir.
+  // Hak önce koşullu güncellemeyle kapılır: aynı anda iki çağrı gelse de ödül iki kez verilmez.
+  async grantReferralReward(userId: string): Promise<{ amount: number; inviterId: string; inviterPaid: boolean } | null> {
+    const { data: claimed, error } = await supabase.from('profiles')
+      .update({ referral_rewarded: true })
+      .eq('id', userId).eq('referral_rewarded', false).not('referred_by', 'is', null)
+      .select('referred_by');
+    if (error || !claimed?.length) return null; // davetle gelmemiş, ödül alınmış veya SQL çalıştırılmamış
+    const inviterId: string = claimed[0].referred_by;
+
+    const { count } = await supabase.from('profiles').select('id', { count: 'exact', head: true })
+      .eq('referred_by', inviterId).eq('referral_rewarded', true);
+    const inviterPaid = (count ?? 0) <= REFERRAL_MAX;
+    for (const target of inviterPaid ? [userId, inviterId] : [userId]) {
+      const { error: rpcError } = await supabase.rpc('add_sikke', { p_user_id: target, p_amount: REFERRAL_SIKKE });
+      if (rpcError) console.error(`❌ Davet ödülü verilemedi (${target}):`, rpcError.message);
+    }
+    console.log(`🎁 Davet ödülü: ${userId} ve ${inviterPaid ? inviterId : '(davet eden sınırda)'} +${REFERRAL_SIKKE}`);
+    return { amount: REFERRAL_SIKKE, inviterId, inviterPaid };
   }
 
   // GİRİŞ: Kullanıcı adı VEYA e-posta ile oturum aç

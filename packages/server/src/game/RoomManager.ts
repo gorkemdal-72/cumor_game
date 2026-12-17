@@ -165,7 +165,7 @@ export class RoomManager {
   // OYUNCU EKLEME: Lobide yeni oyuncu odaya katılır
   // Maksimum 5 kişi (5 kişide büyük harita oluşturulacak)
   // Renk başkasınınkine çok yakınsa giriş engellenmez: boştaki ilk hazır renk verilir ve oyuncuya söylenecek mesaj döner
-  addPlayer(id: string, name: string, color: string, userId?: string, equippedBuilding: string = 'default', equippedAvatar: string = 'default'): string | null {
+  addPlayer(id: string, name: string, color: string, userId?: string, equippedBuilding: string = 'default', equippedAvatar: string = 'default', guestId?: string): string | null {
     if (this.room.status !== GameStatus.LOBBY) throw new Error("Oyun başladı, giriş yapılamaz!");
     if (this.room.players.length >= 5) throw new Error("Oda dolu! (Maks 5 kişi)");
     name = typeof name === 'string' ? name.trim().slice(0, 20) : '';
@@ -194,7 +194,7 @@ export class RoomManager {
       [DevCardType.MERCATOR]: 0
     } as any;
 
-    this.room.players.push({
+    const player: Player = {
       id, name, color, userId,
       resources: { [ResourceType.LUMBER]: 0, [ResourceType.CONCRETE]: 0, [ResourceType.TEXTILE]: 0, [ResourceType.FOOD]: 0, [ResourceType.DIAMOND]: 0, [ResourceType.GOLD]: 0 },
       devCards: { ...emptyCardHand },
@@ -203,7 +203,9 @@ export class RoomManager {
       gameStats: { sabotagesUsed: 0, robbedByTaxCollector: 0, tradesMade: 0 },
       equippedBuilding,
       equippedAvatar
-    });
+    };
+    this.room.players.push(player);
+    if (guestId) this.guestSeats.set(guestId, player);
     if (!this.room.hostId) this.room.hostId = id;
     return notice;
   }
@@ -278,8 +280,21 @@ export class RoomManager {
   // OYUNCU RECONNECT: userId ile eski oyuncuyu bul, yeni socket ID ata
   reconnectPlayer(userId: string, newSocketId: string): boolean {
     const player = this.room.players.find(p => p.userId === userId);
-    if (!player) return false;
+    return player ? this.rebindPlayer(player, newSocketId) : false;
+  }
 
+  // Misafir (hesapsız) oyuncu: tarayıcısında saklanan anahtarla geri döner (ör. telefonda WhatsApp'a geçip gelince)
+  reconnectGuest(guestId: string, newSocketId: string): boolean {
+    const player = this.findPlayerByGuestId(guestId);
+    return player ? this.rebindPlayer(player, newSocketId) : false;
+  }
+
+  findPlayerByGuestId(guestId: string) {
+    const player = this.guestSeats.get(guestId);
+    return player && this.room.players.includes(player) ? player : undefined;
+  }
+
+  private rebindPlayer(player: Player, newSocketId: string): boolean {
     const oldId = player.id;
     player.id = newSocketId;
     player.disconnected = false;
@@ -1527,6 +1542,8 @@ export class RoomManager {
 
   // BAN SİSTEMİ
   private bannedIds: Set<string> = new Set();
+  // Misafir anahtarı → oyuncu. Oyun durumunda tutulmaz: durum herkese gider, anahtarı gören koltuğu ele geçirirdi
+  private guestSeats = new Map<string, Player>();
 
   banPlayer(requesterId: string, targetId: string): string {
     if (requesterId !== this.room.hostId) throw new Error("Sadece oda sahibi oyuncu atabilir!");
@@ -1536,6 +1553,7 @@ export class RoomManager {
 
     this.bannedIds.add(targetId);
     if (target.userId) this.bannedIds.add(target.userId); // Sayfayı yenileyip (yeni socket id ile) geri girmesin
+    for (const [guestId, p] of this.guestSeats) if (p === target) this.bannedIds.add(guestId);
     this.removePlayer(targetId); // Aktif oyuncuysa sıra bir sonrakine geçer
 
     return target.name;

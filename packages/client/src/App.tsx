@@ -20,6 +20,7 @@ import { Modal } from './components/Modal';
 import { DisconnectVotePanel } from './components/DisconnectVotePanel';
 import { WaitingRoom } from './components/WaitingRoom';
 import { Avatar } from './components/Avatar';
+import { ShareCard } from './components/ShareCard';
 import { RESOURCE_INFO, CARD_INFO } from './gameInfo';
 
 // Zar sonrası "ne kazandın/kaybettin" bildirimi için: zar sonucu gelir, ardından gelen durum güncellemesinde farka bakılır
@@ -39,13 +40,21 @@ let socket: Socket;
 
 // Socket URL
 const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-const socketUrl = isLocal ? 'http://localhost:3001' : 'https://cumor-game.onrender.com';
+const socketUrl = isLocal ? 'http://localhost:3001' : 'https://api.cumor.com.tr';
+
+// Misafirin tarayıcıda kalıcı anahtarı (koltuğuna geri dönmek için); hesapla ilgisi yok
+function guestKey() {
+  let key = localStorage.getItem('cumor_guest_id');
+  if (!key) { key = crypto.randomUUID(); localStorage.setItem('cumor_guest_id', key); }
+  return key;
+}
 
 function App() {
   const [tiles, setTiles] = useState<Tile[]>([]);
   const [isConnected, setIsConnected] = useState(false);
   const [buildings, setBuildings] = useState<Building[]>([]);
   const [isInGame, setIsInGame] = useState(false);
+  const [showShareCard, setShowShareCard] = useState(false);
   const [players, setPlayers] = useState<Player[]>([]);
   const [rooms, setRooms] = useState<RoomInfo[]>([]);
   const [gameStatus, setGameStatus] = useState<GameStatus>(GameStatus.LOBBY);
@@ -85,6 +94,17 @@ function App() {
   const [authUserId, setAuthUserId] = useState<string | null>(localStorage.getItem('cumor_userId'));
   const [authUsername, setAuthUsername] = useState<string>(localStorage.getItem('cumor_username') || '');
   const [authIsAdmin, setAuthIsAdmin] = useState(false);
+  // Misafir: hesapsız oynar (profil/mağaza yok). Kayıt zorunluluğu davetle gelenleri kaçırıyordu
+  const [isGuest, setIsGuest] = useState(() => localStorage.getItem('cumor_guest') === '1');
+  // Davet linki: ?oda=<oda>&ref=<davet eden>. ref kayıtta ödül için saklanır; adres çubuğu temizlenir
+  const [inviteRoomId, setInviteRoomId] = useState<string | null>(() => {
+    const q = new URLSearchParams(window.location.search);
+    const ref = q.get('ref');
+    if (ref) localStorage.setItem('cumor_ref', ref);
+    if (q.has('oda') || ref) window.history.replaceState(null, '', window.location.pathname);
+    return q.get('oda');
+  });
+  const [roomId, setRoomId] = useState<string | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [homeTab, setHomeTab] = useState<HomeTab>('play');
   const [showHelp, setShowHelp] = useState(false);
@@ -127,16 +147,15 @@ function App() {
     socket = io(socketUrl, {
       transports: ['polling', 'websocket'],
       withCredentials: false,
-      auth: { token: token || undefined }
+      // Misafir anahtarı: koptuğunda (ör. telefonda WhatsApp'a geçip dönünce) aynı koltuğa dönebilsin
+      auth: token ? { token } : { guestId: guestKey() }
     });
 
     socket.on('connect', () => {
       setIsConnected(true);
       setMyId(socket.id || null);
-      // Token varsa reconnect dene
-      if (token) {
-        socket.emit('reconnect_to_game');
-      }
+      // Yarım kalan oyun varsa (hesap veya misafir anahtarıyla) geri dön
+      socket.emit('reconnect_to_game');
     });
     socket.on('connect_error', (err) => console.error('❌ Connection', err));
     socket.on('disconnect', () => setIsConnected(false));
@@ -146,7 +165,7 @@ function App() {
       if (info) {
         setAuthIsAdmin(info.isAdmin);
         setAuthChecked(true);
-      } else {
+      } else if (token) {
         // Token geçersiz: misafir olarak oynayıp istatistik kaybetmesin, tekrar giriş yapsın
         toast.error('Oturumunuz geçersiz, lütfen tekrar giriş yapın.');
         handleLogout();
@@ -165,6 +184,7 @@ function App() {
     socket.on('room_list_update', setRooms);
 
     socket.on('game_state_update', (gameState: GameState) => {
+      setRoomId(gameState.id);
       setTiles(gameState.tiles);
       setPlayers(gameState.players);
       setGameStatus(gameState.status);
@@ -219,7 +239,7 @@ function App() {
       }
     });
 
-    socket.on('join_success', () => setIsInGame(true));
+    socket.on('join_success', () => { setIsInGame(true); setInviteRoomId(null); });
     socket.on('error_message', (data: { message: string }) => toast.error(data.message));
     socket.on('system_alert', (data: { message: string }) => toast.info(data.message));
     socket.on('color_notice', (data: { message: string }) => toast.warning(`🎨 ${data.message}`, { autoClose: 8000 }));
@@ -241,11 +261,11 @@ function App() {
 
   // İlk yüklemede socket bağla
   useEffect(() => {
-    if (authToken) {
+    if (authToken || isGuest) {
       connectSocket(authToken);
     }
     return () => { if (socket) socket.disconnect(); };
-  }, [authToken, connectSocket]);
+  }, [authToken, isGuest, connectSocket]);
 
   // Auth handler
   const handleAuth = (data: { token: string; userId: string; username: string; isAdmin: boolean }) => {
@@ -254,6 +274,13 @@ function App() {
     setAuthUsername(data.username);
     setAuthIsAdmin(data.isAdmin);
     setAuthChecked(true);
+    localStorage.removeItem('cumor_guest');
+    setIsGuest(false);
+  };
+
+  const startGuest = () => {
+    localStorage.setItem('cumor_guest', '1');
+    setIsGuest(true);
   };
 
   // Logout handler
@@ -268,6 +295,8 @@ function App() {
     setAuthUsername('');
     setAuthIsAdmin(false);
     setAuthChecked(false);
+    localStorage.removeItem('cumor_guest'); // Misafirde "Çıkış" = giriş/kayıt ekranına dön
+    setIsGuest(false);
     setIsInGame(false);
     setHomeTab('play');
     if (socket) socket.disconnect();
@@ -448,10 +477,10 @@ function App() {
   })();
 
   // Auth ekranı: token yoksa giriş/kayıt göster
-  if (!authToken) {
+  if (!authToken && !isGuest) {
     return (
       <>
-        <AuthScreen socketUrl={socketUrl} onAuth={handleAuth} />
+        <AuthScreen socketUrl={socketUrl} onAuth={handleAuth} onGuest={startGuest} invited={!!inviteRoomId} />
         <ToastContainer position="top-center" />
       </>
     );
@@ -497,7 +526,8 @@ function App() {
         <HomeHeader
           tab={homeTab}
           onTabChange={setHomeTab}
-          username={authUsername}
+          username={isGuest ? 'Misafir' : authUsername}
+          isGuest={isGuest}
           isAdmin={authIsAdmin}
           sikke={myProfileData ? myProfileData.sikke ?? 0 : null}
           isConnected={isConnected}
@@ -613,7 +643,8 @@ function App() {
         {!isInGame && (
           <div className="w-full max-w-5xl mx-auto px-4 py-6 md:py-10">
             {homeTab === 'play' && (
-              <Lobby rooms={rooms} defaultName={authUsername} onCreateRoom={handleCreateRoom} onJoinRoom={handleJoinRoom} />
+              <Lobby rooms={rooms} defaultName={authUsername} onCreateRoom={handleCreateRoom} onJoinRoom={handleJoinRoom}
+                inviteRoomId={inviteRoomId} onDismissInvite={() => setInviteRoomId(null)} />
             )}
             {homeTab === 'profile' && (
               <ProfilePanel socketUrl={socketUrl} userId={authUserId!} isAdmin={authIsAdmin} />
@@ -668,6 +699,9 @@ function App() {
                 onStart={handleStartGame}
                 onLeave={() => { socket.emit('leave_room'); setIsInGame(false); setGameStatus(GameStatus.LOBBY); }}
                 onChangeColor={color => socket.emit('change_color', { color })}
+                room={rooms.find(r => r.id === roomId)}
+                inviteLink={`${window.location.origin}/?oda=${roomId}${authUserId && !isGuest ? `&ref=${authUserId}` : ''}`}
+                canEarnReward={!!authUserId && !isGuest}
               />
             )}
 
@@ -819,9 +853,14 @@ function App() {
                     </div>
                   </div>
 
+                  <button onClick={() => setShowShareCard(true)}
+                    className="w-full mb-2 bg-slate-800 hover:bg-slate-700 border border-yellow-500/60 text-yellow-300 py-3 rounded-lg font-bold transition-colors">
+                    📸 Sonucunu paylaş
+                  </button>
                   <button
                     onClick={() => {
                       socket.emit('leave_room');
+                      setShowShareCard(false);
                       setIsInGame(false);
                       setGameStatus(GameStatus.LOBBY);
                       fetchMyProfile(); // Kazanılan sikke lobide görünsün
@@ -831,6 +870,7 @@ function App() {
                     Lobiye Dön
                   </button>
                 </div>
+                {showShareCard && <ShareCard players={players} myId={myId} winnerId={winnerId} onClose={() => setShowShareCard(false)} />}
               </div>
             )}
 

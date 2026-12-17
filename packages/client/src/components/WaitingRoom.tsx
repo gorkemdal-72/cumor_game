@@ -1,4 +1,5 @@
-import type { Player } from '@cumor/shared';
+import { toast } from 'react-toastify';
+import type { Player, RoomInfo } from '@cumor/shared';
 import { Avatar } from './Avatar';
 import { ColorPicker } from './ColorPicker';
 
@@ -12,14 +13,28 @@ interface Props {
   onStart: () => void;
   onLeave: () => void;
   onChangeColor: (color: string) => void;
+  room?: RoomInfo;
+  inviteLink: string;
+  canEarnReward: boolean; // Hesaplı oyuncu: davet linkinde ref var, gelen kayıt olursa ikisi de sikke kazanır
 }
 
 // Oda lobisi: oyun başlamadan önce kimler var, kaç kişi eksik, kim başlatabilir
-export function WaitingRoom({ players, myId, hostId, onStart, onLeave, onChangeColor }: Props) {
+export function WaitingRoom({ players, myId, hostId, onStart, onLeave, onChangeColor, room, inviteLink, canEarnReward }: Props) {
   const isHost = myId === hostId;
   const missing = Math.max(0, MIN_PLAYERS - players.length);
   const host = players.find(p => p.id === hostId);
   const me = players.find(p => p.id === myId);
+  const inviteText = `CUMOR'da "${room?.name ?? 'odama'}" odasında oynuyoruz, gel! Hesap açmadan da girebilirsin:`;
+
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(inviteLink);
+      toast.success('Davet linki kopyalandı');
+    } catch {
+      toast.error('Kopyalanamadı, linki elle seç: ' + inviteLink);
+    }
+  };
+  const shareLink = () => navigator.share({ title: 'CUMOR', text: inviteText, url: inviteLink }).catch(() => {});
 
   return (
     <div className="absolute inset-0 z-40 flex items-center justify-center p-3 bg-slate-950/60 backdrop-blur-[2px]">
@@ -53,6 +68,23 @@ export function WaitingRoom({ players, myId, hostId, onStart, onLeave, onChangeC
             </li>
           ))}
         </ul>
+
+        {/* Davet: link kopyala, WhatsApp, telefonun paylaş menüsü */}
+        {players.length < MAX_PLAYERS && (
+          <div className="mb-5 bg-slate-900/40 border border-slate-700/60 rounded-xl p-3">
+            <p className="label">Arkadaşlarını davet et</p>
+            <div className="flex flex-wrap gap-2">
+              <button onClick={copyLink} className="btn btn-secondary !py-2 text-sm">🔗 Linki kopyala</button>
+              <a href={`https://wa.me/?text=${encodeURIComponent(`${inviteText} ${inviteLink}`)}`} target="_blank" rel="noopener noreferrer"
+                className="btn !py-2 text-sm bg-[#25d366] hover:bg-[#1ebe5a] text-slate-950 font-bold">WhatsApp'ta paylaş</a>
+              {typeof navigator.share === 'function' && (
+                <button onClick={shareLink} className="btn btn-ghost !py-2 text-sm">Paylaş…</button>
+              )}
+            </div>
+            {room?.isLocked && <p className="text-xs text-amber-300 mt-2">🔒 Oda şifreli: şifreyi arkadaşına ayrıca söyle.</p>}
+            {canEarnReward && <p className="text-xs text-slate-400 mt-2">🎁 Linkle gelen kayıt olup ilk oyununu bitirince ikiniz de 50 sikke kazanırsınız.</p>}
+          </div>
+        )}
 
         {/* Oyun başlayana kadar renk değiştirilebilir; başkasına çok yakın renkler kapalı */}
         {me && (

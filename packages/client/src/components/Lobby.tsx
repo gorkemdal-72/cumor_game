@@ -8,6 +8,8 @@ interface LobbyProps {
   defaultName: string;
   onCreateRoom: (roomName: string, pass: string, playerName: string, color: string) => void;
   onJoinRoom: (roomId: string, pass: string, playerName: string, color: string) => void;
+  inviteRoomId: string | null;
+  onDismissInvite: () => void;
 }
 
 // Oda durumlarının Türkçe etiketi (oyun içi başlık da kullanır)
@@ -20,7 +22,7 @@ export const STATUS_LABELS: Record<string, { label: string; className: string }>
   [GameStatus.FINISHED]: { label: 'Bitti', className: 'bg-slate-500/20 text-slate-400' },
 };
 
-export function Lobby({ rooms, defaultName, onCreateRoom, onJoinRoom }: LobbyProps) {
+export function Lobby({ rooms, defaultName, onCreateRoom, onJoinRoom, inviteRoomId, onDismissInvite }: LobbyProps) {
   const [playerName, setPlayerName] = useState(defaultName.slice(0, 20));
   const [selectedColor, setSelectedColor] = useState(PLAYER_PALETTE[0].color);
 
@@ -43,8 +45,40 @@ export function Lobby({ rooms, defaultName, onCreateRoom, onJoinRoom }: LobbyPro
     onJoinRoom(room.id, joinPass, name, selectedColor);
   };
 
+  const invitedRoom = inviteRoomId ? rooms.find(r => r.id === inviteRoomId) : undefined;
+  const inviteOpen = invitedRoom?.status === GameStatus.LOBBY && invitedRoom.playerCount < invitedRoom.maxPlayers;
+
   return (
     <div className="space-y-6">
+      {/* Davet linkiyle gelen: tek tıkla odaya gir */}
+      {inviteRoomId && (
+        <section className="card p-5 border-amber-400/40" aria-live="polite">
+          {inviteOpen ? (
+            <div className="flex items-center gap-3">
+              <div className="text-3xl" aria-hidden>🎲</div>
+              <div className="min-w-0 flex-1">
+                <p className="font-bold text-white truncate">Davet edildiğin oda: {invitedRoom!.name} {invitedRoom!.isLocked && '🔒'}</p>
+                <p className="text-xs text-slate-400 mt-0.5">👥 {invitedRoom!.playerCount}/{invitedRoom!.maxPlayers} · Adını ve rengini aşağıdan seçip katıl.</p>
+              </div>
+              <button onClick={() => join(invitedRoom!)} disabled={!name} className="btn btn-primary shrink-0">Katıl</button>
+              <button onClick={onDismissInvite} className="btn btn-ghost !px-2 shrink-0" aria-label="Daveti kapat">✕</button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-3">
+              <p className="flex-1 text-sm text-slate-300">Davet edildiğin oda bulunamadı, doldu ya da oyun başladı. Yeni bir oda kurabilir veya listeden birine girebilirsin.</p>
+              <button onClick={onDismissInvite} className="btn btn-ghost shrink-0">Tamam</button>
+            </div>
+          )}
+          {passwordRoomId === inviteRoomId && inviteOpen && (
+            <form className="flex gap-2 mt-3" onSubmit={e => { e.preventDefault(); onJoinRoom(inviteRoomId, joinPass, name, selectedColor); }}>
+              <input type="password" autoFocus value={joinPass} onChange={e => setJoinPass(e.target.value)}
+                className="input !py-2" placeholder="Oda şifresi (davet edenden öğren)" aria-label="Oda şifresi" />
+              <button type="submit" className="btn btn-secondary" disabled={!name}>Gir</button>
+            </form>
+          )}
+        </section>
+      )}
+
       {/* KİMLİK: takma ad + renk */}
       <section className="card p-5">
         <h2 className="text-sm font-bold text-slate-300 mb-4">Oyuncu bilgilerin</h2>
@@ -109,7 +143,7 @@ export function Lobby({ rooms, defaultName, onCreateRoom, onJoinRoom }: LobbyPro
                       </button>
                     </div>
 
-                    {passwordRoomId === room.id && isOpen && (
+                    {passwordRoomId === room.id && isOpen && room.id !== inviteRoomId && (
                       <form
                         className="flex gap-2 mt-3"
                         onSubmit={e => { e.preventDefault(); onJoinRoom(room.id, joinPass, name, selectedColor); }}

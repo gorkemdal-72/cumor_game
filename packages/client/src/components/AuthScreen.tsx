@@ -3,11 +3,14 @@ import { useState } from 'react';
 interface AuthScreenProps {
     socketUrl: string;
     onAuth: (data: { token: string; userId: string; username: string; isAdmin: boolean }) => void;
+    onGuest: () => void;
+    invited: boolean; // Davet linkiyle geldi: misafir girişi öne çıkar
 }
 
-export function AuthScreen({ socketUrl, onAuth }: AuthScreenProps) {
+export function AuthScreen({ socketUrl, onAuth, onGuest, invited }: AuthScreenProps) {
+    const ref = localStorage.getItem('cumor_ref'); // Davet edenin kimliği (kayıtta sunucuya gider, ödül için)
     // 'forgot' → 'reset': şifremi unuttum (e-postaya kod, sonra kod + yeni şifre)
-    const [tab, setTab] = useState<'login' | 'register' | 'forgot' | 'reset'>('login');
+    const [tab, setTab] = useState<'login' | 'register' | 'forgot' | 'reset'>(ref ? 'register' : 'login');
     const [email, setEmail] = useState('');
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
@@ -71,12 +74,13 @@ export function AuthScreen({ socketUrl, onAuth }: AuthScreenProps) {
             const res = await fetch(`${socketUrl}${endpoint}`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ username: username.trim(), password, email: email.trim() })
+                body: JSON.stringify({ username: username.trim(), password, email: email.trim(), ...(tab === 'register' && ref ? { ref } : {}) })
             });
             const data = await res.json();
             if (!data.success) throw new Error(data.message);
 
             if (tab === 'register') {
+                localStorage.removeItem('cumor_ref');
                 switchTab('login');
                 setMsg(data.message);
                 return;
@@ -108,6 +112,14 @@ export function AuthScreen({ socketUrl, onAuth }: AuthScreenProps) {
                     <h1 className="text-4xl md:text-5xl font-black tracking-[0.25em] text-amber-400">CUMOR</h1>
                     <p className="text-slate-400 text-sm mt-2">İnşa et, ticaret yap, adaya hükmet.</p>
                 </div>
+
+                {invited && (
+                    <div className="card p-5 mb-4 text-center border-amber-400/50 bg-amber-400/5">
+                        <h2 className="text-lg font-bold text-white">🎲 Bir oyuna davet edildin!</h2>
+                        <p className="text-sm text-slate-300 mt-1 mb-4">Hesap açmadan hemen katılabilirsin. İstersen sonra kayıt olursun.</p>
+                        <button type="button" onClick={onGuest} className="btn btn-primary w-full !py-3">Misafir olarak katıl</button>
+                    </div>
+                )}
 
                 <div className="card overflow-hidden">
                     {(tab === 'login' || tab === 'register') && (
@@ -160,6 +172,11 @@ export function AuthScreen({ socketUrl, onAuth }: AuthScreenProps) {
                             </>
                         ) : (
                             <>
+                                {tab === 'register' && ref && (
+                                    <p className="bg-amber-400/10 border border-amber-400/30 text-amber-200 text-sm p-3 rounded-lg">
+                                        🎁 Arkadaşının davetiyle geldin: kayıt olup ilk oyununu bitirince ikiniz de <b>50 sikke</b> kazanırsınız.
+                                    </p>
+                                )}
                                 {tab === 'register' && (
                                     <div>
                                         <label htmlFor="email" className="label">E-posta</label>
@@ -212,6 +229,12 @@ export function AuthScreen({ socketUrl, onAuth }: AuthScreenProps) {
                         )}
                     </form>
                 </div>
+
+                {!invited && (
+                    <button type="button" onClick={onGuest} className="btn btn-ghost w-full mt-3 text-sm">
+                        Hesap açmadan dene → <span className="text-amber-400 font-bold">Misafir olarak oyna</span>
+                    </button>
+                )}
             </div>
         </div>
     );

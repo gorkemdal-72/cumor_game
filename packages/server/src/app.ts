@@ -6,7 +6,7 @@ import { RoomManager } from './game/RoomManager.js';
 import { GameStatus, COSMETICS_CATALOG } from '@cumor/shared';
 import { AuthManager } from './auth/AuthManager.js';
 import { HistoryManager } from './auth/HistoryManager.js';
-import { SocialManager } from './auth/SocialManager.js';
+import { SocialManager, UUID_RE } from './auth/SocialManager.js';
 
 // Supabase başlat (import sırası önemli — ilk bu çalışmalı)
 import './supabase.js';
@@ -67,8 +67,8 @@ async function authFromHeader(req: Request) {
 // KAYIT
 app.post('/api/register', rateLimit(5, 60 * 60 * 1000), async (req, res) => {
   try {
-    const { username, password, email } = req.body;
-    const result = await authManager.register(username, password, email);
+    const { username, password, email, ref } = req.body;
+    const result = await authManager.register(username, password, email, ref);
     res.json({ success: true, ...result });
   } catch (e: any) {
     res.status(400).json({ success: false, message: e.message });
@@ -399,6 +399,15 @@ async function saveIfFinished(room: RoomManager) {
               console.error(`❌ İstatistik güncelleme hatası (${p.username}):`, statsErr?.message || statsErr);
           }
       }
+
+      // 3) Davetle gelen oyuncu ilk oyununu bitirdiyse ikisine de sikke (bir kez verilir)
+      for (const p of loggedInPlayers) {
+          const reward = await authManager.grantReferralReward(p.userId!);
+          if (!reward) continue;
+          const mySock = userSocketMap.get(p.userId!), inviterSock = userSocketMap.get(reward.inviterId);
+          if (mySock) io.to(mySock).emit('system_alert', { message: `🎁 Davet ödülü: ilk oyununu bitirdin, ${reward.amount} sikke kazandın! Seni davet eden arkadaşın da kazandı.` });
+          if (inviterSock && reward.inviterPaid) io.to(inviterSock).emit('system_alert', { message: `🎁 Davet ettiğin ${p.username} ilk oyununu bitirdi: ${reward.amount} sikke kazandın!` });
+      }
   }
 }
 
@@ -418,6 +427,9 @@ function finishGameAndCleanup(roomId: string, room: RoomManager) {
 io.use(async (socket, next) => {
   const token = socket.handshake.auth?.token as string;
   socket.data.auth = null;
+  // Misafir anahtarı: tarayıcının ürettiği UUID; sadece kendi koltuğuna geri dönmeye yarar (hesapla karışmaz)
+  const guestId = socket.handshake.auth?.guestId;
+  socket.data.guestId = typeof guestId === 'string' && UUID_RE.test(guestId) ? guestId : null;
   if (token) {
     try {
       socket.data.auth = await authManager.verifyToken(token);
@@ -432,18 +444,21 @@ io.on('connection', (socket) => {
   console.log(`🔌 Yeni bağlantı: ${socket.id}`);
 
   const authInfo: { userId: string; isAdmin: boolean } | null = socket.data.auth;
+  const guestId: string | null = authInfo ? null : socket.data.guestId;
 
   if (authInfo) {
     userSocketMap.set(authInfo.userId, socket.id);
     socketUserMap.set(socket.id, authInfo);
     console.log(`✅ Auth: ${authInfo.userId} (admin: ${authInfo.isAdmin})`);
-
+  }
+  const reconnectKey = authInfo?.userId ?? guestId;
+  if (reconnectKey) {
     // Reconnect timer varsa iptal et
-    const timer = disconnectTimers.get(authInfo.userId);
+    const timer = disconnectTimers.get(reconnectKey);
     if (timer) {
       clearTimeout(timer);
-      disconnectTimers.delete(authInfo.userId);
-      console.log(`⏱️ Disconnect timer iptal: ${authInfo.userId}`);
+      disconnectTimers.delete(reconnectKey);
+      console.log(`⏱️ Disconnect timer iptal: ${reconnectKey}`);
     }
   }
 
@@ -453,15 +468,15 @@ io.on('connection', (socket) => {
 
   // RECONNECT: Sayfa yenileme sonrası eski oyuna geri bağlan
   socket.on('reconnect_to_game', async () => {
-    if (!authInfo) return socket.emit('error_message', { message: 'Giriş yapmalısınız!' });
+    if (!authInfo && !guestId) return socket.emit('no_active_game');
 
-    // userId ile aktif oda bul
+    // userId (veya misafir anahtarı) ile aktif oda bul
     for (const [roomId, room] of rooms) {
       if (room.getGameState().status === GameStatus.FINISHED) continue; // Bitmiş oyuna geri sokma
-      const player = room.findPlayerByUserId(authInfo.userId);
+      const player = authInfo ? room.findPlayerByUserId(authInfo.userId) : room.findPlayerByGuestId(guestId!);
       if (player) {
         // Eski socket'ten yeni socket'e geç
-        const reconnected = room.reconnectPlayer(authInfo.userId, socket.id);
+        const reconnected = authInfo ? room.reconnectPlayer(authInfo.userId, socket.id) : room.reconnectGuest(guestId!, socket.id);
         if (reconnected) {
           playerRoomMap.set(socket.id, roomId);
           socket.join(roomId);
@@ -489,7 +504,7 @@ io.on('connection', (socket) => {
           if (profile) ({ equippedBuilding, equippedAvatar } = profile);
       }
 
-      const colorNotice = newRoom.addPlayer(socket.id, data.playerName, data.playerColor, authInfo?.userId, equippedBuilding, equippedAvatar);
+      const colorNotice = newRoom.addPlayer(socket.id, data.playerName, data.playerColor, authInfo?.userId, equippedBuilding, equippedAvatar, guestId ?? undefined);
       rooms.set(roomId, newRoom);
       playerRoomMap.set(socket.id, roomId);
       socket.join(roomId);
@@ -504,14 +519,14 @@ io.on('connection', (socket) => {
     try {
       const room = rooms.get(data.roomId);
       if (!room) throw new Error("Oda bulunamadı!");
-      if (room.isBanned(socket.id) || (authInfo && room.isBanned(authInfo.userId))) throw new Error("Bu odadan atıldınız!");
+      if (room.isBanned(socket.id) || (reconnectKey && room.isBanned(reconnectKey))) throw new Error("Bu odadan atıldınız!");
 
       // RECONNECT KONTROLÜ: Kullanıcı zaten odada mı? (authInfo.userId ile kontrol)
-      if (authInfo && authInfo.userId) {
-        const existingPlayer = room.findPlayerByUserId(authInfo.userId);
+      if (reconnectKey) {
+        const existingPlayer = authInfo ? room.findPlayerByUserId(authInfo.userId) : room.findPlayerByGuestId(guestId!);
         if (existingPlayer) {
           // Evet, kullanıcı zaten var -> Reconnect yap
-          const reconnected = room.reconnectPlayer(authInfo.userId, socket.id);
+          const reconnected = authInfo ? room.reconnectPlayer(authInfo.userId, socket.id) : room.reconnectGuest(guestId!, socket.id);
           if (reconnected) {
             playerRoomMap.set(socket.id, data.roomId);
             socket.join(data.roomId);
@@ -533,7 +548,7 @@ io.on('connection', (socket) => {
           if (profile) ({ equippedBuilding, equippedAvatar } = profile);
       }
 
-      const colorNotice = room.addPlayer(socket.id, data.playerName, data.playerColor, authInfo?.userId, equippedBuilding, equippedAvatar);
+      const colorNotice = room.addPlayer(socket.id, data.playerName, data.playerColor, authInfo?.userId, equippedBuilding, equippedAvatar, guestId ?? undefined);
       playerRoomMap.set(socket.id, data.roomId);
       socket.join(data.roomId);
       socket.emit('join_success');
@@ -825,6 +840,7 @@ io.on('connection', (socket) => {
     if (roomId) {
       const room = rooms.get(roomId);
       if (room) {
+        const name = room.getGameState().players.find(p => p.id === socket.id)?.name || 'Bir oyuncu';
         const wasRemoved = room.disconnectPlayer(socket.id);
 
         if (wasRemoved) {
@@ -836,11 +852,10 @@ io.on('connection', (socket) => {
           }
         } else {
           // Oyunda: sıra geçmez, oyun bekler. Bağlı oyuncular "bitir" oylayabilir; 5 dk içinde dönmezse oyun biter
-          const name = room.getGameState().players.find(p => p.id === socket.id)?.name || 'Bir oyuncu';
           io.to(roomId).emit('game_state_update', room.getGameState());
           io.to(roomId).emit('system_alert', { message: `🔌 ${name} oyundan düştü. 5 dk içinde dönmezse oyun biter ve en yüksek puanlı kazanır. İsterseniz oylamayla hemen bitirebilirsiniz.` });
 
-          const timerKey = userInfo?.userId || socket.id; // Misafir geri dönemez ama yine de oylama/süre işler
+          const timerKey = reconnectKey || socket.id; // Anahtarsız (eski istemci) misafir geri dönemez ama oylama/süre yine işler
           const timer = setTimeout(() => {
             disconnectTimers.delete(timerKey);
             const currentRoom = rooms.get(roomId);

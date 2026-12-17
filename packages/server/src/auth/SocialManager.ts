@@ -5,7 +5,7 @@ export type Visibility = 'public' | 'friends' | 'private';
 export type Relation = 'self' | 'friends' | 'pending_out' | 'pending_in' | 'none';
 
 const VISIBILITIES: Visibility[] = ['public', 'friends', 'private'];
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // İstemciden gelen id'ler .or() filtresine giriyor: UUID değilse reddet (filtre enjeksiyonu engeli)
 export function assertUuid(id: unknown): asserts id is string {

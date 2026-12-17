@@ -4,6 +4,7 @@ interface HomeHeaderProps {
   tab: HomeTab;
   onTabChange: (tab: HomeTab) => void;
   username: string;
+  isGuest: boolean;
   isAdmin: boolean;
   sikke: number | null;
   isConnected: boolean;
@@ -17,7 +18,8 @@ const TABS: { id: HomeTab; label: string; icon: string }[] = [
 ];
 
 // Oyun dışı sayfaların üst menüsü (oyun içi başlık App.tsx'te ayrı)
-export function HomeHeader({ tab, onTabChange, username, isAdmin, sikke, isConnected, onLogout }: HomeHeaderProps) {
+export function HomeHeader({ tab, onTabChange, username, isGuest, isAdmin, sikke, isConnected, onLogout }: HomeHeaderProps) {
+  const tabs = isGuest ? TABS.filter(t => t.id === 'play') : TABS; // Profil ve mağaza hesap ister
   return (
     <header className="bg-slate-900/95 border-b border-slate-800 z-20 shrink-0">
       <div className="max-w-5xl mx-auto px-4 h-14 flex items-center gap-3">
@@ -31,7 +33,7 @@ export function HomeHeader({ tab, onTabChange, username, isAdmin, sikke, isConne
         </div>
 
         <nav className="hidden md:flex items-center gap-1 ml-4" aria-label="Ana menü">
-          {TABS.map(t => (
+          {tabs.map(t => (
             <button
               key={t.id}
               onClick={() => onTabChange(t.id)}
@@ -62,13 +64,17 @@ export function HomeHeader({ tab, onTabChange, username, isAdmin, sikke, isConne
             {username}
             {isAdmin && <span className="badge bg-red-500/15 text-red-400">ADMİN</span>}
           </span>
-          <button onClick={onLogout} className="btn btn-ghost !px-2.5 !py-1.5 text-xs" title="Çıkış yap">Çıkış</button>
+          {isGuest ? (
+            <button onClick={onLogout} className="btn btn-primary !px-2.5 !py-1.5 text-xs" title="Hesap aç: istatistik, mağaza ve sikke">Kayıt ol / Giriş</button>
+          ) : (
+            <button onClick={onLogout} className="btn btn-ghost !px-2.5 !py-1.5 text-xs" title="Çıkış yap">Çıkış</button>
+          )}
         </div>
       </div>
 
       {/* Mobil: sekmeler ikinci satırda */}
-      <nav className="md:hidden grid grid-cols-3 border-t border-slate-800" aria-label="Ana menü">
-        {TABS.map(t => (
+      <nav className={`md:hidden grid ${isGuest ? 'grid-cols-1' : 'grid-cols-3'} border-t border-slate-800`} aria-label="Ana menü">
+        {tabs.map(t => (
           <button
             key={t.id}
             onClick={() => onTabChange(t.id)}
