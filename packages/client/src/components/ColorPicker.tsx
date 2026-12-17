@@ -17,6 +17,8 @@ export function ColorPicker({ value, onChange, others = [], size = 'md', label }
   const [custom, setCustom] = useState(value);
   useEffect(() => setCustom(value), [value]);
   const customClash = colorClashWith(custom, others);
+  const isCustom = !PLAYER_PALETTE.some(p => p.color === value.toLowerCase());
+  const showCustom = isCustom || custom.toLowerCase() !== value.toLowerCase();
   const dim = size === 'sm' ? 'w-8 h-8' : 'w-9 h-9';
   const ring = 'border-2 transition-transform focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400';
 
@@ -38,8 +40,15 @@ export function ColorPicker({ value, onChange, others = [], size = 'md', label }
         })}
         {/* Özel renk: sürüklerken her adımda göndermemek için "Seç" ile uygulanır */}
         <span className="flex items-center gap-1.5 pl-2 border-l border-slate-700">
-          <input type="color" value={custom} onChange={e => setCustom(e.target.value)} aria-label="Özel renk seç"
-            className={`${dim} rounded-full cursor-pointer bg-transparent p-0 border-0`} title="Özel renk" />
+          {/* Gökkuşağı çarkı: ortası seçilen özel renk; tarayıcının kare renk kutusu görünmez ama tıklanır */}
+          <label title="Özel renk"
+            className={`relative ${dim} shrink-0 rounded-full cursor-pointer transition-transform focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-amber-400 ${isCustom ? 'scale-110 shadow-[0_0_0_3px_rgba(251,191,36,0.6)]' : 'hover:scale-105'}`}
+            style={{ background: 'conic-gradient(#ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000)' }}>
+            <span aria-hidden className="absolute inset-[5px] rounded-full border-2 border-slate-900 flex items-center justify-center text-slate-200 text-base font-bold leading-none"
+              style={{ backgroundColor: showCustom ? custom : '#0f172a' }}>{!showCustom && '+'}</span>
+            <input type="color" value={custom} onChange={e => setCustom(e.target.value)} aria-label="Özel renk seç"
+              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
+          </label>
           {custom.toLowerCase() !== value.toLowerCase() && (
             <button type="button" onClick={() => onChange(custom)} disabled={!!customClash}
               className="btn btn-ghost !px-2 !py-1 text-xs disabled:opacity-50 disabled:cursor-not-allowed"
